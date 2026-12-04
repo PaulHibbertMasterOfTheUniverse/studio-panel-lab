@@ -1,0 +1,44 @@
+{
+  "interactionModel": {
+    "languageModel": {
+      "invocationName": "studio panel lab",
+      "intents": [
+        {
+          "name": "OpenPageIntent",
+          "slots": [
+            {
+              "name": "page",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "show page {page}",
+            "open page {page}",
+            "switch to {page}"
+          ]
+        },
+        {
+          "name": "AMAZON.CancelIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.HelpIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.StopIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.NavigateHomeIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.FallbackIntent",
+          "samples": []
+        }
+      ],
+      "types": []
+    }
+  }
+}
