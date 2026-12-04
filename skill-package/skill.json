@@ -114,6 +114,11 @@
         }
       },
       "testingInstructions": "Use the private development stage with your own Home Assistant or open the skill in demo mode."
-    }
+    },
+    "permissions": [
+      {
+        "name": "alexa::alerts:timers:skill:readwrite"
+      }
+    ]
   }
 }
