@@ -1,7 +1,7 @@
 {
   "domain": "studio_panel_lab",
   "name": "Studio Panel Lab",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "dependencies": ["http", "camera", "stream"],
   "codeowners": [],
   "iot_class": "cloud_polling"

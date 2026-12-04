@@ -236,6 +236,7 @@ class PanelView(HomeAssistantView):
         self.key = key
         self.allow_lock = settings.get("allow_lock") is True
         self.allow_unlock = settings.get("allow_unlock") is True
+        self.allow_voice_music = settings.get("allow_voice_music") is True
         self.quick_locks = {entity for entity in settings.get("quick_lock_entities", []) if isinstance(entity, str) and entity.startswith("lock.")}
         self.photo_key = photo_key
         self.allow_camera_snapshot = settings.get("allow_camera_snapshot") is True
@@ -277,6 +278,19 @@ class PanelView(HomeAssistantView):
         runtime = self.hass.data[DOMAIN]
         sensor = runtime["display_bindings"].get(fingerprint)
         return runtime["layouts"].get(sensor)
+
+    def playback_targets(self, request, layout):
+        fingerprint = request.query.get("device")
+        echo = self.hass.data[DOMAIN]["echo_bindings"].get(fingerprint)
+        if not echo:
+            return {"media": self.media_entity, "spotify": self.spotify_device}
+        layout = layout or {}
+        spotify_player = layout.get("spotify_player") or echo
+        player_state = self.hass.states.get(spotify_player)
+        spotify_name = layout.get("spotify_connect_name") or (
+            player_state.name if player_state else None
+        )
+        return {"media": layout.get("volume_player") or echo, "spotify": spotify_name}
 
     def camera_for(self, entity, rotation="auto"):
         if not self.allow_camera_snapshot or not entity:
@@ -420,12 +434,14 @@ class PanelView(HomeAssistantView):
             sensor = self.display_sensor(request)
             previous = self.hass.states.get(sensor)
             pending = self.requested_page(sensor)
-            return self.json({"page": pending if pending is not None else previous.attributes.get("page", 0) if previous else 0, "layout": self.layout(request), "apply_layout": self.pending_layout(sensor)})
+            layout = self.layout(request)
+            return self.json({"page": pending if pending is not None else previous.attributes.get("page", 0) if previous else 0, "layout": layout, "apply_layout": self.pending_layout(sensor), "playback_targets": self.playback_targets(request, layout)})
         layout = self.layout(request)
+        media_target = self.playback_targets(request, layout)["media"]
         if action is None and kind == "quick" and name == "status":
             return self.json(self.quick_status(layout))
         controls = {item["entity_id"] for item in layout["controls"]} if layout else set()
-        if action is None and kind == "states" and (name in controls or name in self.readable):
+        if action is None and kind == "states" and (name in controls or name in self.readable or name == media_target):
             state = self.hass.states.get(name)
             if state is None:
                 raise web.HTTPNotFound()
@@ -464,8 +480,64 @@ class PanelView(HomeAssistantView):
                              headers={"Cache-Control": "no-store"})
         raise web.HTTPNotFound()
 
+    async def voice_playback(self, request, operation):
+        """Handle voice playback on the registered Echo that sent the request."""
+        if not self.allow_voice_music:
+            raise web.HTTPForbidden()
+        echo = self.hass.data[DOMAIN]["echo_bindings"].get(request.query.get("device"))
+        if not echo:
+            raise web.HTTPForbidden()
+        if operation == "pause":
+            await self.hass.services.async_call(
+                "media_player", "media_pause", {"entity_id": echo}, blocking=True
+            )
+            return self.json({})
+        if request.content_type != "application/json":
+            raise web.HTTPUnsupportedMediaType()
+        if request.content_length is None or request.content_length > 768:
+            raise web.HTTPBadRequest()
+        try:
+            data = await request.json()
+        except ValueError as exc:
+            raise web.HTTPBadRequest() from exc
+        if not isinstance(data, dict) or set(data) != {"query"}:
+            raise web.HTTPBadRequest()
+        query = data["query"]
+        if not isinstance(query, str) or not 1 <= len(query) <= 100:
+            raise web.HTTPBadRequest()
+        query = query.strip()
+        if not re.fullmatch(r"[\w '’&.\-]+", query) or not any(char.isalnum() for char in query):
+            raise web.HTTPBadRequest()
+        if re.search(
+            r"\b(?:and then|after that|unlock|disarm|disable|cancel|stop|turn on|turn off|set a timer)\b",
+            query, re.IGNORECASE,
+        ):
+            raise web.HTTPBadRequest()
+        self.hass.async_create_task(self.relay_music(echo, query))
+        return self.json({"queued": True})
+
+    async def relay_music(self, echo, query):
+        # Leave time for the Alexa skill session to close before dispatching.
+        await asyncio.sleep(2)
+        try:
+            await self.hass.services.async_call(
+                "media_player", "play_media",
+                {
+                    "entity_id": echo,
+                    "media": {
+                        "media_content_id": f"play {query}",
+                        "media_content_type": "custom",
+                    },
+                },
+                blocking=True,
+            )
+        except HomeAssistantError:
+            _LOGGER.warning("Studio Panel Lab could not relay a music request to %s", echo)
+
     async def post(self, request, kind, name, action=None):
         self.authenticate(request)
+        if action is None and kind == "voice" and name in {"music", "pause"}:
+            return await self.voice_playback(request, name)
         if action is None and kind == "display" and name == "lab":
             body = await request.content.read(513)
             if len(body) > 512:
@@ -509,12 +581,14 @@ class PanelView(HomeAssistantView):
         if kind == "quick" and action:
             return await self.run_quick_action(layout, name, action)
         action_key = (name, action)
+        targets = self.playback_targets(request, layout)
+        display_media = name == "media_player" and action in MEDIA_ACTIONS and targets["media"]
         configurable = {
             ("light", "turn_on"), ("light", "turn_off"), ("switch", "turn_on"), ("switch", "turn_off"),
             ("cover", "open_cover"), ("cover", "close_cover"), ("cover", "stop_cover"),
             ("cover", "set_cover_position"), ("script", "turn_on"),
         }
-        if kind != "services" or action_key not in self.allowed and action_key not in configurable:
+        if kind != "services" or action_key not in self.allowed and action_key not in configurable and not display_media:
             raise web.HTTPNotFound()
         if (request.content_length or 0) > 8192:
             raise web.HTTPRequestEntityTooLarge(max_size=8192, actual_size=request.content_length)
@@ -528,7 +602,9 @@ class PanelView(HomeAssistantView):
         if not isinstance(data, dict):
             raise web.HTTPBadRequest()
         entity = data.get("entity_id")
-        if layout and action_key in configurable:
+        if display_media:
+            allowed = {targets["media"]}
+        elif layout and action_key in configurable:
             slots = layout["scripts"] if name == "script" else layout["controls"]
             allowed = {item["entity_id"] for item in slots if item["entity_id"].split(".", 1)[0] == name}
         else:
@@ -551,9 +627,9 @@ class PanelView(HomeAssistantView):
         ):
             raise web.HTTPBadRequest()
         if "device_id" in data or (name == "spotifyplus" and action in {"player_transfer_playback", "player_media_pause"}):
-            if name != "spotifyplus" or not self.spotify_device:
+            if name != "spotifyplus" or not targets["spotify"]:
                 raise web.HTTPForbidden()
-            data["device_id"] = self.spotify_device
+            data["device_id"] = targets["spotify"]
         if (name, action) == ("spotifyplus", "player_transfer_playback"):
             data["play"] = True
         wants_response = (name, action) in {
@@ -612,6 +688,7 @@ async def async_setup(hass, config):
                for entity in displays}
     runtime.update(
         display_bindings={fingerprint: sensors[entity] for entity, fingerprint in displays.items()},
+        echo_bindings={fingerprint: entity for entity, fingerprint in displays.items()},
         page_requests={},
         layout_requests={},
         layouts={},
@@ -634,6 +711,9 @@ async def async_setup(hass, config):
             vol.Optional("quick_actions"): [slot_schema],
             vol.Required("camera"): vol.Any(None, cv.entity_id),
             vol.Optional("camera_rotation", default="auto"): vol.In(ROTATIONS),
+            vol.Optional("spotify_player"): vol.Any(None, cv.entity_id),
+            vol.Optional("spotify_connect_name"): vol.All(str, vol.Length(max=128)),
+            vol.Optional("volume_player"): vol.Any(None, cv.entity_id),
             vol.Required("pages"): [vol.In(PAGE_SLOTS)],
         }),
     })
@@ -653,6 +733,7 @@ async def async_setup(hass, config):
             quick = layout.setdefault("quick_actions", layouts.get(sensor, {}).get("quick_actions", []))
             camera = layout["camera"]
             pages = layout["pages"]
+            players = [layout.get(field) for field in ("spotify_player", "volume_player")]
             if (len(controls) > 6 or len(scripts) > 6 or len(quick) > 3 or not pages or len(set(pages)) != len(pages)
                 or not all(item["entity_id"].split(".")[0] in {"light", "cover", "switch"} for item in controls)
                 or not all(item["entity_id"].startswith("script.") for item in scripts)
@@ -661,7 +742,8 @@ async def async_setup(hass, config):
                 or len({item["entity_id"] for item in quick}) != len(quick)
                 or any(not item["label"].strip() or len(item["label"]) > 40 for item in controls + scripts + quick)
                 or any(hass.states.get(item["entity_id"]) is None for item in controls + scripts + quick)
-                or camera and hass.states.get(camera) is None):
+                or camera and hass.states.get(camera) is None
+                or any(player and (not player.startswith("media_player.") or hass.states.get(player) is None) for player in players)):
                 connection.send_error(message["id"], "invalid_layout", "Check the entity types, labels and page order")
                 return
             async with layout_lock:
@@ -715,10 +797,12 @@ async def async_setup(hass, config):
             old = displays.get(target)
             if old and old != fingerprint:
                 runtime["display_bindings"].pop(old, None)
+                runtime["echo_bindings"].pop(old, None)
                 runtime["page_requests"].pop(sensor, None)
             displays[target] = fingerprint
             sensors[target] = sensor
             runtime["display_bindings"][fingerprint] = sensor
+            runtime["echo_bindings"][fingerprint] = target
 
     hass.services.async_register(
         DOMAIN, "register_display", register_display,
