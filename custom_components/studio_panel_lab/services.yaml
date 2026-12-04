@@ -1,0 +1,46 @@
+show_page:
+  name: Show dashboard page
+  description: Open a numbered page on the configured Studio Panel Lab display.
+  fields:
+    echo_show:
+      name: Echo Show
+      description: Choose a registered display. Leave blank to use the default Echo Show.
+      selector:
+        entity:
+          filter:
+            - domain: media_player
+              integration: alexa_media
+    page:
+      name: Page
+      required: true
+      selector:
+        select:
+          options:
+            - {label: Page 1, value: "1"}
+            - {label: Page 2, value: "2"}
+            - {label: Page 3, value: "3"}
+            - {label: Page 4, value: "4"}
+            - {label: Page 5, value: "5"}
+            - {label: Page 6, value: "6"}
+            - {label: Page 7, value: "7"}
+            - {label: Page 8, value: "8"}
+            - {label: Page 9, value: "9"}
+            - {label: Page 10, value: "10"}
+register_display:
+  name: Register Echo Show
+  description: Pair an Alexa Media Player entity with a Studio Panel Lab display.
+  fields:
+    echo_show:
+      name: Echo Show
+      required: true
+      selector:
+        entity:
+          filter:
+            - domain: media_player
+              integration: alexa_media
+    fingerprint:
+      name: Display fingerprint
+      description: Copy device_fingerprint from the display's status in Developer Tools.
+      required: true
+      selector:
+        text:
