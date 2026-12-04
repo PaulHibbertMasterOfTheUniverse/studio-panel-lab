@@ -65,7 +65,8 @@ Import `home_assistant/blueprints/display_recovery.yaml` into Home Assistant. Cr
 
 - **More room controls and shortcuts.** In **Edit layout**, choose existing lights, switches, covers or scripts. Add a label for each. Use the page controls to choose and reorder Room, Mac and Photos. Map computer actions to Home Assistant scripts that already work independently.
 - **Camera.** Add `allow_camera_snapshot: true` under `studio_panel_lab:`, restart, then choose a camera in the display layout. The preview uses a snapshot and the live view needs a compatible Home Assistant camera stream and FFmpeg. The rotation control is per display. Check preview, fullscreen and return to preview before relying on it.
-- **Spotify.** Install SpotifyPlus, then set `spotify_entity` and `spotify_device` in the Home Assistant block. Use your own SpotifyPlus entity ID and the target’s Spotify Connect device ID. Put the same values in the private connection file as `spotifyEntity` and `spotifyDevice`. Optional `spotifyDeviceName` takes the source name shown by SpotifyPlus and helps match current playback information. If you want hardware volume and transport controls, set `media_entity` in Home Assistant and `mediaEntity` in the private file. Restart Home Assistant and reopen the skill after the changes.
+- **Spotify.** Install SpotifyPlus and set `spotify_entity` in the Home Assistant block and `spotifyEntity` in the private connection file. Registered displays use the per-display targets below. The legacy `spotify_device` / `spotifyDevice` and `media_entity` / `mediaEntity` settings still apply when no display is registered for the request. Restart Home Assistant after changing the integration settings.
+- **Playback and volume per display.** In Studio Panel Lab Manager, open the Echo’s **Edit layout** and find **Playback and volume**. Both controls default to that Echo Show. Select separate media players for Spotify playback and the volume slider if needed. If the selected player has a different Spotify Connect name, enter that name or device ID in the override field. Save the layout and choose **Reopen on this Echo**.
 - **Photos.** For already-hosted photos, the private file can take a `photos` array of HTTPS image URLs the Echo can load. An existing compatible private photo service can instead use `photo_service_url` and `photo_key` on the Home Assistant side. That service must implement the existing authenticated `/settings` and `/photo` API. The NAS provider itself is a separate deployment and is not included here.
 
 The stock bridge only exposes explicitly configured controls and media entities. It does not ship a household-specific door lock, scene or NAS configuration. This package covers the native Alexa setup. The separate Silk website setup is outside this repository baseline.
@@ -76,39 +77,28 @@ The stock bridge only exposes explicitly configured controls and media entities.
 - **Demo works but no display is discovered:** check the exact S3 path, the Alexa fingerprint, key and HTTPS address. Look for connection errors in the skill logs and Home Assistant logs.
 - **Dashboard closes:** check the matching display sensor and the watchdog’s Home Assistant Activity entries. Disable an older automation that reopens a competing dashboard on the same Echo while testing this one.
 
+## Voice controls
 
-## Open YouTube from the dashboard
+| Say this while Studio Panel Lab is open | What happens |
+| --- | --- |
+| **Alexa, play Fleetwood Mac** | A short chime confirms the request. The skill closes so Alexa can start playback through your usual music service. The recovery automation can reopen the panel. |
+| **Alexa, stop the music** or **Alexa, pause the music** | Pauses the registered Echo and keeps the dashboard on screen. |
+| **Alexa, stop** | Ends the skill session. With voice playback enabled, Studio Panel Lab also asks the Echo to pause. Recovery timing depends on the Echo and its automation. |
+| **Alexa, set a timer for ten seconds** | Creates an audible Alexa timer without opening the countdown screen. Timers can run for up to two hours. |
+| **Alexa, open YouTube** | Opens YouTube in the Echo's browser. Some Echo models or configurations may need you to select the on-screen button. |
 
-On the updated development skill, say **“Alexa, open YouTube”** while Studio Panel Lab is on screen. You can also say **“Alexa, ask Studio Panel Lab to open YouTube”** to address the skill explicitly. The skill opens the YouTube website in the Echo Show’s browser. This was confirmed on a physical Echo Show with Studio Panel Lab open and display recovery temporarily disabled.
+### Enable voice music
 
-The original baseline ZIP still needs the following changes to enable the command on your own development skill:
+To opt in, add `allow_voice_music: true` to your existing `studio_panel_lab:` Home Assistant configuration, check the configuration, and restart Home Assistant. Register the Echo in the manager. Voice playback uses that Echo, even if you selected a different device for the Spotify tiles or volume slider. No test scripts or quick buttons are required.
 
-1. In the Alexa Developer Console, open **Build → Interaction Model → Intents**. Create a custom intent named `OpenYouTubeIntent`. Add the samples `open youtube`, `launch youtube` and `watch youtube`, then build the voice model for your Echo’s language.
-2. In **Code → lambda → index.js**, append the handler below at the end of the file. Save and deploy the development skill.
+The bridge sends music requests as Alexa text commands through the Alexa Media Player integration. It checks requests and accepts them only for registered Echoes. Alexa interprets the final command. Leave voice music disabled if you do not want your skill to submit text-derived music commands to Alexa.
 
-```js
-const handleStudioPanelRequest = exports.handler;
-exports.handler = async envelope => {
-  const request = envelope.request;
-  if (request?.type !== 'IntentRequest' || request.intent?.name !== 'OpenYouTubeIntent') {
-    return handleStudioPanelRequest(envelope);
-  }
-  if (!envelope.context?.System?.device?.supportedInterfaces?.['Alexa.Presentation.APL']) {
-    return speech('Open Studio Panel Lab on an Echo Show.');
-  }
-  const status = 'youtubeLaunchStatus';
-  const open = {
-    type: 'OpenURL', source: 'https://www.youtube.com/',
-    onFail: [setValue(status, 'text', 'Could not open YouTube.')],
-  };
-  return {version:'1.0',response:{directives:[{
-    type:'Alexa.Presentation.APL.RenderDocument',token:'studio-panel-youtube',
-    document:{type:'APL',version:'1.8',theme:'dark',onMount:[open],mainTemplate:{items:[
-      container([t('Opening YouTube…',28,{id:status}),button('Open YouTube',open,c.purple,{width:180,height:48})],
-        {width:'100%',height:'100%',alignItems:'center',justifyContent:'center'})
-    ]}},datasources:{}
-  }]}};
-};
-```
+### Enable timers
 
-If your display recovery automation reopens Studio Panel Lab while you’re watching, temporarily switch off recovery for that Echo in Studio Panel Lab Manager. The voice handoff and display recovery operate independently.
+In the Alexa Developer Console, verify that **Build → Permissions → Timers** is on for your imported skill. The first timer request may ask you to grant access in the Alexa app. Grant it and repeat the request. This feature creates timers through the skill. Alexa handles the expiration sound.
+
+### Display recovery while watching YouTube
+
+If the recovery automation reopens Studio Panel Lab while you are watching YouTube, temporarily switch off recovery for that Echo in Studio Panel Lab Manager. Turn it back on afterwards.
+
+The skill handles the voice commands configured in its interaction model. For other Alexa requests, exit the skill first or use the separate Silk dashboard setup.
