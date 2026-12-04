@@ -33,6 +33,10 @@ DISPLAY = "sensor.studio_panel_lab_display"
 ROTATIONS = ("auto", "0", "90", "180", "270")
 ROTATION_FILTERS = {"90": "transpose=clock,", "180": "hflip,vflip,", "270": "transpose=cclock,"}
 PAGE_SLOTS = {1: 0, 2: 1, 3: 2}
+QUICK_ACTIONS = {
+    "script": "turn_on", "scene": "turn_on", "input_button": "press",
+}
+QUICK_DOMAINS = {*QUICK_ACTIONS, "lock"}
 IMAGE_LIMIT = 16 * 1024 * 1024
 MEDIA_ACTIONS = ("volume_set", "media_play_pause", "media_next_track", "media_previous_track")
 SPOTIFY_ACTIONS = (
@@ -230,6 +234,9 @@ class PanelView(HomeAssistantView):
     def __init__(self, hass, key, photo_key, settings):
         self.hass = hass
         self.key = key
+        self.allow_lock = settings.get("allow_lock") is True
+        self.allow_unlock = settings.get("allow_unlock") is True
+        self.quick_locks = {entity for entity in settings.get("quick_lock_entities", []) if isinstance(entity, str) and entity.startswith("lock.")}
         self.photo_key = photo_key
         self.allow_camera_snapshot = settings.get("allow_camera_snapshot") is True
         self.media_entity = settings.get("media_entity")
@@ -373,6 +380,38 @@ class PanelView(HomeAssistantView):
         except (ClientError, TimeoutError, ValueError) as exc:
             raise web.HTTPBadGateway() from exc
 
+    def quick_status(self, layout):
+        result = {}
+        for slot in (layout or {}).get("quick_actions", []):
+            entity_id = slot["entity_id"]
+            if not entity_id.startswith("lock."):
+                continue
+            state = self.hass.states.get(entity_id)
+            result[entity_id] = {
+                "state": state.state if state else "unavailable",
+                "lock": self.allow_lock and entity_id in self.quick_locks,
+                "unlock": self.allow_unlock and entity_id in self.quick_locks,
+            }
+        return result
+
+    async def run_quick_action(self, layout, entity_id, action):
+        if not any(slot["entity_id"] == entity_id for slot in (layout or {}).get("quick_actions", [])):
+            raise web.HTTPForbidden()
+        domain = entity_id.split(".", 1)[0]
+        if domain == "lock":
+            permission = {"lock": self.allow_lock, "unlock": self.allow_unlock}
+            if entity_id not in self.quick_locks or not permission.get(action, False):
+                raise web.HTTPForbidden()
+            state = self.hass.states.get(entity_id)
+            if not state or state.state not in {"locked", "unlocked"}:
+                raise web.HTTPConflict()
+            if state.state == {"lock": "locked", "unlock": "unlocked"}[action]:
+                return self.json(self.quick_status(layout))
+        elif domain not in QUICK_ACTIONS or QUICK_ACTIONS[domain] != action:
+            raise web.HTTPForbidden()
+        await self.hass.services.async_call(domain, action, {"entity_id": entity_id}, blocking=True)
+        return self.json(self.quick_status(layout))
+
     async def get(self, request, kind, name, action=None):
         if action is None and kind == "media":
             return await self.media(request, name)
@@ -383,6 +422,8 @@ class PanelView(HomeAssistantView):
             pending = self.requested_page(sensor)
             return self.json({"page": pending if pending is not None else previous.attributes.get("page", 0) if previous else 0, "layout": self.layout(request), "apply_layout": self.pending_layout(sensor)})
         layout = self.layout(request)
+        if action is None and kind == "quick" and name == "status":
+            return self.json(self.quick_status(layout))
         controls = {item["entity_id"] for item in layout["controls"]} if layout else set()
         if action is None and kind == "states" and (name in controls or name in self.readable):
             state = self.hass.states.get(name)
@@ -465,6 +506,8 @@ class PanelView(HomeAssistantView):
                 self.hass.states.async_set(discovery_sensor, data["visibility"], attributes)
             return self.json({"requested_page": pending, "apply_layout": layout_ticket})
         layout = self.layout(request)
+        if kind == "quick" and action:
+            return await self.run_quick_action(layout, name, action)
         action_key = (name, action)
         configurable = {
             ("light", "turn_on"), ("light", "turn_off"), ("switch", "turn_on"), ("switch", "turn_off"),
@@ -588,6 +631,7 @@ async def async_setup(hass, config):
         vol.Optional("layout"): vol.Schema({
             vol.Required("controls"): [slot_schema],
             vol.Required("scripts"): [slot_schema],
+            vol.Optional("quick_actions"): [slot_schema],
             vol.Required("camera"): vol.Any(None, cv.entity_id),
             vol.Optional("camera_rotation", default="auto"): vol.In(ROTATIONS),
             vol.Required("pages"): [vol.In(PAGE_SLOTS)],
@@ -606,14 +650,17 @@ async def async_setup(hass, config):
         if layout is not None:
             controls = layout["controls"]
             scripts = layout["scripts"]
+            quick = layout.setdefault("quick_actions", layouts.get(sensor, {}).get("quick_actions", []))
             camera = layout["camera"]
             pages = layout["pages"]
-            if (len(controls) > 6 or len(scripts) > 6 or not pages or len(set(pages)) != len(pages)
+            if (len(controls) > 6 or len(scripts) > 6 or len(quick) > 3 or not pages or len(set(pages)) != len(pages)
                 or not all(item["entity_id"].split(".")[0] in {"light", "cover", "switch"} for item in controls)
                 or not all(item["entity_id"].startswith("script.") for item in scripts)
                 or camera and (not settings.get("allow_camera_snapshot") or not camera.startswith("camera."))
-                or any(not item["label"].strip() or len(item["label"]) > 40 for item in controls + scripts)
-                or any(hass.states.get(item["entity_id"]) is None for item in controls + scripts)
+                or not all(item["entity_id"].split(".", 1)[0] in QUICK_DOMAINS for item in quick)
+                or len({item["entity_id"] for item in quick}) != len(quick)
+                or any(not item["label"].strip() or len(item["label"]) > 40 for item in controls + scripts + quick)
+                or any(hass.states.get(item["entity_id"]) is None for item in controls + scripts + quick)
                 or camera and hass.states.get(camera) is None):
                 connection.send_error(message["id"], "invalid_layout", "Check the entity types, labels and page order")
                 return
