@@ -1,0 +1,313 @@
+const displaySensor = 'sensor.studio_panel_lab_display';
+const recoveryPrefix = 'automation.';
+const pages = ['Room', 'Mac', 'Photos'];
+const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (character) =>
+  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
+
+class StudioPanelLabManager extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({mode: 'open'});
+    this.selection = {};
+    this.pending = false;
+    this.message = '';
+    this.shadowRoot.addEventListener('change', ({target}) => {
+      if (target.name) this.selection[target.name] = target.value;
+    });
+    this.shadowRoot.addEventListener('click', ({target}) => {
+      const button = target.closest('button[data-action]');
+      if (button) this.perform(button.dataset.action, button.dataset.target);
+    });
+  }
+
+  setConfig(config) {
+    this.defaultEcho = config.default_echo;
+    this.recovery = config.recovery || {};
+    this.layoutDefaults = config.layout_defaults;
+    this.render();
+  }
+
+  set hass(value) {
+    this.home = value;
+    this.render();
+  }
+
+  async perform(action, target) {
+    if (this.pending || !this.home) return;
+    if (action === 'layout') { await this.editLayout(target); return; }
+    this.pending = true;
+    this.message = '';
+    this.render();
+    try {
+      if (action === 'page') {
+        await this.home.callService('studio_panel_lab', 'show_page', {
+          echo_show: target, page: this.selection[target] || '1',
+        });
+        this.message = 'Page requested.';
+      } else if (action === 'recovery') {
+        const state = this.home.states[target]?.state;
+        if (!['on', 'off'].includes(state)) throw new Error('Recovery automation is unavailable.');
+        await this.home.callService('automation', state === 'on' ? 'turn_off' : 'turn_on', {entity_id: target});
+        this.message = state === 'on' ? 'Recovery disabled.' : 'Recovery enabled.';
+      } else if (action === 'register') {
+        const {echo, fingerprint} = this.selection;
+        if (!echo || !fingerprint) throw new Error('Choose an Echo and its discovered display.');
+        await this.home.callService('studio_panel_lab', 'register_display', {echo_show: echo, fingerprint});
+        this.selection.fingerprint = '';
+        this.message = 'Echo registered. Its status appears after the next check-in.';
+      }
+    } catch (error) {
+      this.message = error?.message || 'Home Assistant could not complete this action.';
+    } finally {
+      this.pending = false;
+      this.render();
+    }
+  }
+
+  async editLayout(echo) {
+    if (this.shadowRoot.querySelector('dialog')) return;
+    const dialog = document.createElement('dialog');
+    dialog.innerHTML = `<style>
+      dialog{box-sizing:border-box;width:min(730px,96vw);max-height:88vh;border:1px solid var(--divider-color);
+        background:var(--card-background-color);color:var(--primary-text-color);border-radius:16px;padding:22px}
+      dialog::backdrop{background:#0009} dialog h2{margin:16px 0 8px}
+      dialog .row{display:flex;gap:8px;align-items:center;margin:7px 0;flex-wrap:wrap}
+      dialog .row select{flex:2;min-width:120px} dialog input[type=text]{flex:1;min-width:110px;
+        background:transparent;color:inherit;border:1px solid var(--divider-color);padding:9px;border-radius:8px}
+      .entity-picker{position:relative;flex:2;min-width:140px;max-width:100%}
+      .entity-picker summary{cursor:pointer;border:1px solid var(--divider-color);border-radius:10px;
+        padding:10px 12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      .picker-menu{padding:8px;border:1px solid var(--divider-color);border-radius:10px;margin-top:4px}
+      .picker-menu input{box-sizing:border-box;width:100%;padding:8px;background:transparent;color:inherit;
+        border:1px solid var(--divider-color);border-radius:8px}
+      .picker-results{max-height:180px;overflow:auto;margin-top:5px}
+      .picker-results button{display:block;width:100%;border-radius:5px;text-align:left;background:transparent;color:inherit}
+      .picker-results button:is(:hover,:focus-visible,[aria-pressed=true]){background:var(--secondary-background-color)}
+      dialog button{min-height:36px} dialog button:disabled{opacity:.35}
+    </style><h1>Edit display layout</h1><div class="layout-fields">Loading layout…</div>
+      <p role="status"></p><div class="row"><button type="button" class="save" disabled>Save layout</button>
+      <button type="button" class="secondary reopen" disabled>Reopen on this Echo</button>
+      <button type="button" class="secondary close">Close</button></div>`;
+    this.shadowRoot.append(dialog);
+    dialog.addEventListener('close', () => { dialog.remove(); this.render(); });
+    dialog.querySelector('.close').onclick = () => dialog.close();
+    const reopen = dialog.querySelector('.reopen');
+    reopen.onclick = async () => {
+      reopen.disabled = true;
+      try {
+        const result = await this.home.callWS({type: 'studio_panel_lab/layout', echo_show: echo, apply: true});
+        dialog.querySelector('[role=status]').textContent = result.in_place
+          ? 'Layout update queued on the Echo.' : 'Alexa launch requested.';
+      } catch (error) {
+        dialog.querySelector('[role=status]').textContent = error?.message || 'Could not reopen the display.';
+      } finally {
+        reopen.disabled = false;
+      }
+    };
+    dialog.showModal();
+    const fields = dialog.querySelector('.layout-fields');
+    const status = dialog.querySelector('[role=status]');
+    const request = {type: 'studio_panel_lab/layout', echo_show: echo};
+    try {
+      const config = await this.home.callWS(request);
+      if (!config) throw new Error('This Echo has no saved configuration.');
+      const layout = config;
+      const states = this.home.states;
+      const picker = (domains, current, empty, label, name = '') => {
+        const title = current ? states[current]?.attributes.friendly_name || current : empty;
+        return `<details class="entity-picker" data-domains="${domains.join(',')}" data-empty="${escapeHtml(empty)}">
+          <summary aria-label="${escapeHtml(label)}">${escapeHtml(title)}</summary>
+          <input type="hidden" name="${name}" value="${escapeHtml(current || '')}">
+          <div class="picker-menu">
+            <input type="search" aria-label="Search entities" placeholder="Search entities…" autocomplete="off">
+            <div class="picker-results"></div>
+          </div>
+        </details>`;
+      };
+      const slots = (key, domains) => Array.from({length:6}, (_, i) => {
+        const slot = layout[key][i] || {};
+        return `<div class="row" data-slot="${key}">
+          ${picker(domains,slot.entity_id,'Unused slot',`${key} slot ${i + 1}`)}
+          <input type="text" aria-label="Slot label" maxlength="40" value="${escapeHtml(slot.label || '')}" placeholder="Name on Echo">
+        </div>`;
+      }).join('');
+      const order = [...layout.pages, ...[1,2,3].filter(page=>!layout.pages.includes(page))];
+      fields.innerHTML = `<p>${escapeHtml(states[echo]?.attributes.friendly_name || echo)}</p>
+        ${config.inherited ? '<p>This display uses the shared layout. Saving here gives it its own layout.</p>' : ''}
+        <h2>Room controls</h2>${slots('controls',['light','cover','switch'])}
+        <h2>Camera</h2><div class="row">${picker(['camera'],layout.camera,'No camera','Camera','camera')}
+        <select name="camera_rotation" aria-label="Camera rotation">${[
+          ['auto','Auto rotation'],['0','0°'],['90','90° clockwise'],['180','180°'],['270','90° anticlockwise'],
+        ].map(([value,label])=>`<option value="${value}"${value===(layout.camera_rotation||'auto')?' selected':''}>${label}</option>`).join('')}</select></div>
+        <h2>Shortcuts</h2>${slots('scripts',['script'])}
+        <h2>Pages</h2><p>Page numbers stay fixed in automations.</p>
+        <div class="page-order">${order.map(page=>`<div class="row" data-page="${page}">
+        <label><input type="checkbox"${layout.pages.includes(page)?' checked':''}> Page ${page} · ${pages[page-1]}</label>
+        <button type="button" class="secondary" data-move="up" aria-label="Move page ${page} up">↑</button>
+        <button type="button" class="secondary" data-move="down" aria-label="Move page ${page} down">↓</button></div>`).join('')}</div>`;
+      let openPicker;
+      for (const menu of fields.querySelectorAll('.entity-picker')) {
+        const filter = menu.querySelector('input[type=search]');
+        const selected = menu.querySelector('input[type=hidden]');
+        const results = menu.querySelector('.picker-results');
+        const domains = menu.dataset.domains.split(',');
+        const entities = Object.entries(states).filter(([id]) => domains.includes(id.split('.')[0]))
+          .map(([id, entity]) => [id, entity.attributes.friendly_name || id])
+          .sort((first, second) => first[1].localeCompare(second[1]));
+        const draw = () => {
+          const query = filter.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+          const choices = query.length ? entities.filter(([id, label]) =>
+            query.every(term => `${label} ${id}`.toLowerCase().includes(term)))
+            : [['', menu.dataset.empty], ...entities];
+          results.replaceChildren();
+          for (const [id, label] of choices) {
+            const option = document.createElement('button');
+            option.type = 'button';
+            option.textContent = label;
+            option.title = id;
+            option.setAttribute('aria-pressed', String(id === selected.value));
+            option.onclick = () => {
+              selected.value = id;
+              menu.querySelector('summary').textContent = label;
+              menu.open = false;
+              menu.querySelector('summary').focus();
+            };
+            results.append(option);
+          }
+          if (!choices.length) results.textContent = 'No matching entities';
+        };
+        filter.addEventListener('input', draw);
+        menu.addEventListener('toggle', () => {
+          if (!menu.open) return;
+          if (openPicker && openPicker !== menu) openPicker.open = false;
+          openPicker = menu;
+          filter.value = '';
+          draw();
+          filter.focus();
+        });
+        menu.addEventListener('keydown', event => {
+          if (event.key !== 'Escape' || !menu.open) return;
+          event.preventDefault();
+          event.stopPropagation();
+          menu.open = false;
+          menu.querySelector('summary').focus();
+        });
+      }
+      fields.querySelector('.page-order').onclick = ({target}) => {
+        const move = target.dataset.move;
+        const row = target.closest('[data-page]');
+        if (move === 'up' && row.previousElementSibling) row.previousElementSibling.before(row);
+        if (move === 'down' && row.nextElementSibling) row.nextElementSibling.after(row);
+        if (move) target.focus();
+      };
+      const save = dialog.querySelector('.save');
+      save.disabled = false;
+      reopen.disabled = false;
+      save.onclick = async () => {
+        save.disabled = true;
+        const readSlots = key => [...fields.querySelectorAll(`[data-slot="${key}"]`)].flatMap(row => {
+          const id = row.querySelector('input[type=hidden]').value;
+          if (!id) return [];
+          const label = row.querySelector('input[type=text]').value.trim() || states[id]?.attributes.friendly_name || id;
+          return [{entity_id:id,label:label.slice(0,40)}];
+        });
+        const selectedPages = [...fields.querySelectorAll('[data-page]')].filter(row=>row.querySelector('input').checked)
+          .map(row=>Number(row.dataset.page));
+        try {
+          if (!selectedPages.length) throw new Error('Keep at least one page.');
+          await this.home.callWS({...request,layout:{
+            controls:readSlots('controls'),scripts:readSlots('scripts'),
+            camera:fields.querySelector('[name=camera]').value||null,
+            camera_rotation:fields.querySelector('[name=camera_rotation]').value,pages:selectedPages,
+          }});
+          status.textContent = 'Saved. Choose Reopen on this Echo to apply the layout.';
+          reopen.disabled = false;
+        } catch(error) {
+          status.textContent = error?.message || 'Could not save this display layout.';
+        } finally { save.disabled = false; }
+      };
+    } catch (error) {
+      fields.textContent = error?.message || 'Could not load the display layout.';
+    }
+  }
+
+  render() {
+    if (this.shadowRoot.querySelector('dialog') || !this.home || !this.defaultEcho || this.shadowRoot.activeElement?.tagName === 'SELECT') return;
+    const states = this.home.states;
+    const discovered = [];
+    const devices = Object.entries(states).flatMap(([id, state]) => {
+      if (id === displaySensor) return [{echo: this.defaultEcho, state}];
+      if (!id.startsWith(displaySensor + '_')) return [];
+      const suffix = id.slice(displaySensor.length + 1);
+      if (/^[a-f0-9]{64}$/.test(suffix)) {
+        discovered.push(state);
+        return [];
+      }
+      return [{echo: 'media_player.' + suffix, state}];
+    });
+    const known = new Set(devices.map(({state}) => state.attributes.device_fingerprint));
+    const unpaired = discovered.filter(({attributes}) =>
+      attributes.device_fingerprint && !known.has(attributes.device_fingerprint));
+    const echoes = Object.entries(states).filter(([id]) => id.startsWith('media_player.'))
+      .sort(([, a], [, b]) => a.attributes.friendly_name?.localeCompare(b.attributes.friendly_name || '') || 0);
+    const option = (value, label, selected) =>
+      `<option value="${escapeHtml(value)}"${value === selected ? ' selected' : ''}>${escapeHtml(label)}</option>`;
+    const disabled = this.pending ? ' disabled' : '';
+    const cards = devices.map(({echo, state}) => {
+      const automation = this.recovery[echo];
+      const recovery = automation?.startsWith(recoveryPrefix) ? states[automation]?.state : undefined;
+      const page = state.attributes.page;
+      const status = state.state === 'foreground' ? 'On screen' : state.state;
+      return `<section>
+        <h2>${escapeHtml(states[echo]?.attributes.friendly_name || echo)}</h2>
+        <p>${escapeHtml(status)} · ${Number.isInteger(page) ? 'Page ' + (page + 1) : 'Page unknown'}</p>
+        <div class="controls">
+          <select name="${escapeHtml(echo)}" aria-label="Page">
+            ${pages.map((title, i) => option(String(i + 1), `Page ${i + 1} · ${title}`, this.selection[echo] || '1')).join('')}
+          </select>
+          <button class="secondary" data-action="layout" data-target="${escapeHtml(echo)}"${disabled}>Edit layout</button>
+          <button data-action="page" data-target="${escapeHtml(echo)}"${disabled}>Show page</button>
+          ${['on','off'].includes(recovery) ? `<button class="secondary" data-action="recovery" data-target="${escapeHtml(automation)}"${disabled}>Recovery ${recovery}</button>` : ''}
+        </div>
+      </section>`;
+    }).join('');
+    this.shadowRoot.innerHTML = `<style>
+      :host{display:block;color:var(--primary-text-color)}
+      ha-card{padding:24px;background:var(--card-background-color);border-radius:16px}
+      h1{font-size:1.65rem;margin:0 0 18px}h2{font-size:1.05rem;margin:0}
+      p{color:var(--secondary-text-color);margin:6px 0 14px}section{padding:16px 0;border-top:1px solid var(--divider-color)}
+      .controls{display:flex;gap:8px;flex-wrap:wrap}
+      select,button{font:inherit;min-height:42px;border-radius:10px;padding:0 12px}
+      select{max-width:100%;color:inherit;background:var(--card-background-color);border:1px solid var(--divider-color)}
+      button{color:var(--text-primary-color,#fff);background:var(--primary-color);border:0;cursor:pointer}
+      button.secondary{background:transparent;color:inherit;border:1px solid var(--divider-color)}
+      button:disabled{opacity:.5;cursor:wait}
+      [role=status]{min-height:1.3em;margin:4px 0 0}
+    </style>
+    <ha-card>
+      <h1>Studio Panel Lab</h1>
+      ${cards || '<p>No display has checked in yet.</p>'}
+      <section>
+        <h2>Register an Echo Show</h2>
+        <p>Open the skill on the new Echo first, then select its display and media player.</p>
+        <div class="controls">
+          <select name="echo" aria-label="Echo media player">
+            ${option('', 'Choose an Echo', this.selection.echo)}
+            ${echoes.map(([id, state]) => option(id, state.attributes.friendly_name || id, this.selection.echo)).join('')}
+          </select>
+          <select name="fingerprint" aria-label="Discovered display">
+            ${option('', 'Choose a discovered display', this.selection.fingerprint)}
+            ${unpaired.map(({attributes}) => option(attributes.device_fingerprint,
+              'Display ' + attributes.device_fingerprint.slice(0, 10), this.selection.fingerprint)).join('')}
+          </select>
+          <button data-action="register"${disabled || (!unpaired.length ? ' disabled' : '')}>Register</button>
+        </div>
+      </section>
+      <p role="status">${escapeHtml(this.message)}</p>
+    </ha-card>`;
+  }
+}
+
+if (!customElements.get('studio-panel-lab-manager')) {
+  customElements.define('studio-panel-lab-manager', StudioPanelLabManager);
+}
