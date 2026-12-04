@@ -138,6 +138,13 @@ class StudioPanelLabManager extends HTMLElement {
         <h2>Quick buttons</h2>
         <p>Choose up to three actions above the camera. A lock uses the existing bridge lock and unlock permissions.</p>
         ${slots('quick_actions',['lock','script','scene','input_button'],3)}
+        <h2>Playback and volume</h2>
+        <label>Spotify playback</label>
+        ${picker(['media_player'],layout.spotify_player,'This Echo Show','Spotify playback target','spotify_player')}
+        <label>Spotify Connect name or ID <input name="spotify_connect_name" type="text" maxlength="128"
+          value="${escapeHtml(layout.spotify_connect_name || '')}" placeholder="Use the selected player’s name"></label>
+        <label>Volume slider</label>
+        ${picker(['media_player'],layout.volume_player,'This Echo Show','Volume slider target','volume_player')}
         <h2>Camera</h2><div class="row">${picker(['camera'],layout.camera,'No camera','Camera','camera')}
         <select name="camera_rotation" aria-label="Camera rotation">${[
           ['auto','Auto rotation'],['0','0°'],['90','90° clockwise'],['180','180°'],['270','90° anticlockwise'],
@@ -221,6 +228,9 @@ class StudioPanelLabManager extends HTMLElement {
           await this.home.callWS({...request,layout:{
             controls:readSlots('controls'),scripts:readSlots('scripts'),quick_actions:readSlots('quick_actions'),
             camera:fields.querySelector('[name=camera]').value||null,
+            spotify_player:fields.querySelector('[name=spotify_player]').value||null,
+            spotify_connect_name:fields.querySelector('[name=spotify_connect_name]').value.trim(),
+            volume_player:fields.querySelector('[name=volume_player]').value||null,
             camera_rotation:fields.querySelector('[name=camera_rotation]').value,pages:selectedPages,
           }});
           status.textContent = 'Saved. Choose Reopen on this Echo to apply the layout.';

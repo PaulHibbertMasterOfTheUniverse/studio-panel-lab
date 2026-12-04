@@ -36,6 +36,55 @@
         {
           "name": "AMAZON.FallbackIntent",
           "samples": []
+        },
+        {
+          "name": "OpenYouTubeIntent",
+          "samples": [
+            "open youtube",
+            "launch youtube",
+            "watch youtube",
+            "open the youtube website"
+          ]
+        },
+        {
+          "name": "PlayPanelMusicIntent",
+          "slots": [
+            {
+              "name": "MusicQuery",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "play {MusicQuery}",
+            "play some {MusicQuery}",
+            "put on some {MusicQuery}",
+            "play music by {MusicQuery}"
+          ]
+        },
+        {
+          "name": "StopPanelMusicIntent",
+          "samples": [
+            "stop the music",
+            "stop music",
+            "pause the music",
+            "pause music"
+          ]
+        },
+        {
+          "name": "SetPanelTimerIntent",
+          "slots": [
+            {
+              "name": "Duration",
+              "type": "AMAZON.DURATION"
+            }
+          ],
+          "samples": [
+            "set a timer for {Duration}",
+            "start a timer for {Duration}",
+            "set a {Duration} timer",
+            "start a {Duration} timer",
+            "set a timer"
+          ]
         }
       ],
       "types": []
