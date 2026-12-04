@@ -293,6 +293,35 @@ const lockAction=state=>state.locked===true?(state.allowUnlock?'unlock':'check')
 function lockCommands(state){
   return [setValue('roomLock-label','text',lockLabel(state)),setValue('roomLock','lockAction',lockAction(state))];
 }
+const quickSlots = state => state.layout?.quick_actions || [];
+const quickAction = (slot, state) => {
+  const domain=slot.entity_id.split('.')[0];
+  if(domain==='lock'){
+    const lock=state.quickStatus?.[slot.entity_id];
+    if(lock?.state==='locked'&&lock.unlock)return 'unlock';
+    if(lock?.state==='unlocked'&&lock.lock)return 'lock';
+    return '';
+  }
+  return {scene:'turn_on',script:'turn_on',input_button:'press'}[domain]||'';
+};
+const quickLabel = (slot, state) => {
+  if(!slot.entity_id.startsWith('lock.'))return slot.label;
+  const action=quickAction(slot,state);
+  return action ? (action==='unlock'?'Unlock ':'Lock ')+slot.label : slot.label;
+};
+function quickCommands(state) {
+  return quickSlots(state).flatMap((slot,index)=>slot.entity_id.startsWith('lock.')?[
+    setValue('quick-'+index+'-label','text',safe(quickLabel(slot,state))),
+    setValue('quick-'+index,'accessibilityLabel',quickLabel(slot,state)),
+    setValue('quick-'+index,'quickOperation',quickAction(slot,state)),
+    setValue('quick-'+index,'disabled',!quickAction(slot,state)),
+  ]:[]);
+}
+async function refreshQuick(state) {
+  if(!quickSlots(state).some(slot=>slot.entity_id.startsWith('lock.')))return;
+  const status=await ha('/api/quick/status'+(state.deviceQuery||''),undefined,850).catch(()=>null);
+  state.quickStatus=status||{};
+}
 function room(state, demo, gap) {
   const camera = demo ? '' : web(state.cameraPoster || (!state.layout ? config.cameraStill : ''));
   const cover=web(state.artwork || (demo ? demoMedia[0].image : ''));
@@ -324,6 +353,13 @@ function room(state, demo, gap) {
     container(state.levels.map((value,index)=>lightRow(state,index,value,gap)),{width:'51%',height:'100%'}),
     container([
       ...(!state.layout&&!config.bridge?[row([button(lockLabel(state),send('lock',apl('lockAction')),c.coral,{id:'roomLock',bind:[{name:'lockAction',type:'string',value:lockAction(state)}],width:'32%',height:'100%'}),button(state.roomOn?'Room off':'Room on',send('room'),c.gold,{id:'roomPower',width:'32%',height:'100%',spacing:4}),button(state.mode?'Chill out':'Studio',send('mode'),c.purple,{id:'roomMode',width:'32%',height:'100%',spacing:4})],{width:'100%',height:'6.5%'})]:[]),
+      ...(quickSlots(state).length?[row(quickSlots(state).map((slot,index)=>{
+        const action=quickAction(slot,state);
+        return button(quickLabel(slot,state),send('quick',index,apl('quickOperation')),index===0?c.coral:c.purple,{
+          id:'quick-'+index,bind:[{name:'quickOperation',type:'string',value:action}],
+          disabled:!action,grow:1,height:'100%',spacing:index?4:0,labelSize:13
+        });
+      }),{width:'100%',height:'10%'})]:[]),
       ...(!state.layout||state.layout.camera?[{type:'TouchWrapper',height:'25%',width:'100%',spacing:4,onPress:[!demo && (config.bridge || web(config.camera)) ? send('cameraPlay') : setPage(4)],
         accessibilityLabel:'Open camera',item:frame(container([
           ...(!demo&&state.cameraUrl?[{type:'Video',id:'x16Preview',source:[{url:state.cameraUrl}],
@@ -581,7 +617,7 @@ function setLayoutControlState(state,lights){
 async function refreshLayoutControls(state){
   const [states,cameraInfo]=await Promise.all([
     Promise.all(roomSlots(state).map(slot=>slotLookup(slot.entity_id,state))),
-    getCamera(state).catch(()=>null)
+    getCamera(state).catch(()=>null),refreshQuick(state)
   ]);
   setLayoutControlState(state,states);
   state.cameraUrl=cameraInfo?.video;
@@ -589,6 +625,12 @@ async function refreshLayoutControls(state){
 }
 async function change(state,args,demo){
   const [type,index,value]=args;
+  if(type==='quick'){
+    const selected=quickSlots(state)[index];
+    if(demo||!selected||!value||value!==quickAction(selected,state))return;
+    state.quickStatus=await ha('/api/quick/'+selected.entity_id+'/'+value+(state.deviceQuery||''),{});
+    return;
+  }
   const slot=roomSlots(state)[index];
   const domain=slot?.entity_id?.split('.')[0];
   if(state.layout&&['room','mode','lock'].includes(type))return;
@@ -837,7 +879,8 @@ exports.handler=async envelope=>{
           }]}};
         }
       }
-      const commands=pageOrder(state).includes(0)?speakerCommands(state):[];
+      if(visibility==='foreground'&&page===0)await refreshQuick(state);
+      const commands=pageOrder(state).includes(0)?[...speakerCommands(state),...quickCommands(state)]:[];
       if(visibility==='foreground' && [0,1,2].includes(display?.requested_page) && pageOrder(state).includes(display.requested_page) && (display.requested_page!==page || state.page===4)){
         commands.push(...closeSpotify(),setPage(pageOrder(state).indexOf(display.requested_page),'studioPages','absolute'));
         if(state.layout&&state.page===4)commands.push(setValue('layoutCamera','display','none'));
@@ -856,7 +899,7 @@ exports.handler=async envelope=>{
     return {version:'1.0',sessionAttributes:{panel:state},response:{}};
   }
   if(request.type==='Alexa.Presentation.APL.UserEvent' && request.token==='studio-panel-lab' &&
-    (['volume','temperature','transport','lock','room','mode','mac','playItem'].includes(args[0]) || (['light','power','colour','coverPosition','coverAction'].includes(args[0]) && Number.isInteger(lightIndex) && lightIndex>=0 && lightIndex<roomSlots(state).length))){
+    (['volume','temperature','transport','lock','room','mode','mac','playItem','quick'].includes(args[0]) || (['light','power','colour','coverPosition','coverAction'].includes(args[0]) && Number.isInteger(lightIndex) && lightIndex>=0 && lightIndex<roomSlots(state).length))){
     const commands=[];
     try{
       await change(state,args,demo);
@@ -868,6 +911,7 @@ exports.handler=async envelope=>{
         for(const kind of ['coverPosition','coverDetail'])commands.push(setValue(kind+'-'+lightIndex,'brightness',state.levels[lightIndex]));
       }
       if(args[0]==='transport')commands.push(...speakerCommands(state));
+      if(args[0]==='quick')commands.push(...quickCommands(state));
       if(args[0]==='room')commands.push(setValue('roomPower-label','text',state.roomOn?'Room off':'Room on'));
       if(args[0]==='mode')commands.push(setValue('roomMode-label','text',state.mode?'Chill out':'Studio'));
       if(args[0]==='lock')commands.push(...lockCommands(state));
@@ -912,6 +956,7 @@ exports.handler=async envelope=>{
       }));
       state.cameraUrl=cameraInfo?.video;state.cameraPoster=cameraInfo?.poster;
       setLayoutControlState(state,lights);
+      await refreshQuick(state);
       state.locked=lock?.state==='locked'?true:lock?.state==='unlocked'?false:null;
       state.allowUnlock=lockCapabilities?.unlock===true;
       state.roomOn=room?.state==='on';state.track=state.track||media?.attributes?.media_title||'';
