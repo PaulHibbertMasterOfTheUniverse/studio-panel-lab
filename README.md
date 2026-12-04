@@ -75,3 +75,40 @@ The stock bridge only exposes explicitly configured controls and media entities.
 - **Skill absent or Alexa Home opens:** check the Amazon account, skill invocation name and Echo language. Use **Test → Development** and confirm that the matching locale was built.
 - **Demo works but no display is discovered:** check the exact S3 path, the Alexa fingerprint, key and HTTPS address. Look for connection errors in the skill logs and Home Assistant logs.
 - **Dashboard closes:** check the matching display sensor and the watchdog’s Home Assistant Activity entries. Disable an older automation that reopens a competing dashboard on the same Echo while testing this one.
+
+
+## Open YouTube from the dashboard
+
+On the updated development skill, say **“Alexa, open YouTube”** while Studio Panel Lab is on screen. You can also say **“Alexa, ask Studio Panel Lab to open YouTube”** to address the skill explicitly. The skill opens the YouTube website in the Echo Show’s browser. This was confirmed on a physical Echo Show with Studio Panel Lab open and display recovery temporarily disabled.
+
+The original baseline ZIP still needs the following changes to enable the command on your own development skill:
+
+1. In the Alexa Developer Console, open **Build → Interaction Model → Intents**. Create a custom intent named `OpenYouTubeIntent`. Add the samples `open youtube`, `launch youtube` and `watch youtube`, then build the voice model for your Echo’s language.
+2. In **Code → lambda → index.js**, append the handler below at the end of the file. Save and deploy the development skill.
+
+```js
+const handleStudioPanelRequest = exports.handler;
+exports.handler = async envelope => {
+  const request = envelope.request;
+  if (request?.type !== 'IntentRequest' || request.intent?.name !== 'OpenYouTubeIntent') {
+    return handleStudioPanelRequest(envelope);
+  }
+  if (!envelope.context?.System?.device?.supportedInterfaces?.['Alexa.Presentation.APL']) {
+    return speech('Open Studio Panel Lab on an Echo Show.');
+  }
+  const status = 'youtubeLaunchStatus';
+  const open = {
+    type: 'OpenURL', source: 'https://www.youtube.com/',
+    onFail: [setValue(status, 'text', 'Could not open YouTube.')],
+  };
+  return {version:'1.0',response:{directives:[{
+    type:'Alexa.Presentation.APL.RenderDocument',token:'studio-panel-youtube',
+    document:{type:'APL',version:'1.8',theme:'dark',onMount:[open],mainTemplate:{items:[
+      container([t('Opening YouTube…',28,{id:status}),button('Open YouTube',open,c.purple,{width:180,height:48})],
+        {width:'100%',height:'100%',alignItems:'center',justifyContent:'center'})
+    ]}},datasources:{}
+  }]}};
+};
+```
+
+If your display recovery automation reopens Studio Panel Lab while you’re watching, temporarily switch off recovery for that Echo in Studio Panel Lab Manager. The voice handoff and display recovery operate independently.
