@@ -124,8 +124,8 @@ class StudioPanelLabManager extends HTMLElement {
           </div>
         </details>`;
       };
-      const slots = (key, domains) => Array.from({length:6}, (_, i) => {
-        const slot = layout[key][i] || {};
+      const slots = (key, domains, length = 6) => Array.from({length}, (_, i) => {
+        const slot = layout[key]?.[i] || {};
         return `<div class="row" data-slot="${key}">
           ${picker(domains,slot.entity_id,'Unused slot',`${key} slot ${i + 1}`)}
           <input type="text" aria-label="Slot label" maxlength="40" value="${escapeHtml(slot.label || '')}" placeholder="Name on Echo">
@@ -135,6 +135,9 @@ class StudioPanelLabManager extends HTMLElement {
       fields.innerHTML = `<p>${escapeHtml(states[echo]?.attributes.friendly_name || echo)}</p>
         ${config.inherited ? '<p>This display uses the shared layout. Saving here gives it its own layout.</p>' : ''}
         <h2>Room controls</h2>${slots('controls',['light','cover','switch'])}
+        <h2>Quick buttons</h2>
+        <p>Choose up to three actions above the camera. A lock uses the existing bridge lock and unlock permissions.</p>
+        ${slots('quick_actions',['lock','script','scene','input_button'],3)}
         <h2>Camera</h2><div class="row">${picker(['camera'],layout.camera,'No camera','Camera','camera')}
         <select name="camera_rotation" aria-label="Camera rotation">${[
           ['auto','Auto rotation'],['0','0°'],['90','90° clockwise'],['180','180°'],['270','90° anticlockwise'],
@@ -216,7 +219,7 @@ class StudioPanelLabManager extends HTMLElement {
         try {
           if (!selectedPages.length) throw new Error('Keep at least one page.');
           await this.home.callWS({...request,layout:{
-            controls:readSlots('controls'),scripts:readSlots('scripts'),
+            controls:readSlots('controls'),scripts:readSlots('scripts'),quick_actions:readSlots('quick_actions'),
             camera:fields.querySelector('[name=camera]').value||null,
             camera_rotation:fields.querySelector('[name=camera_rotation]').value,pages:selectedPages,
           }});
