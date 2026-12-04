@@ -677,8 +677,7 @@ async function change(state,args,demo){
     state.volume=volume;return;
   }
   if(type==='room'&&(demo||config.room)){
-    if(!demo&&config.bridge)await service('scene','turn_on',{entity_id:state.roomOn?'scene.ready_room_off_home_assistant':'scene.ready_room_normal_home_assistant'});
-    else if(!demo)await service('light',state.roomOn?'turn_off':'turn_on',{entity_id:config.room});
+    if(!demo)await service('light',state.roomOn?'turn_off':'turn_on',{entity_id:config.room});
     state.roomOn=!state.roomOn;return;
   }
   if(type==='lock'){
@@ -699,7 +698,6 @@ async function change(state,args,demo){
     state.locked=index!=='unlock';return;
   }
   if(type==='mode'){
-    if(!demo&&config.bridge)await service('input_button','press',{entity_id:state.mode?'input_button.chill_out_mode':'input_button.studio_mode'});
     const scene=state.mode?config.chill:config.studio;
     if(!demo&&scene)await service('scene','turn_on',{entity_id:scene});
     state.mode=!state.mode;return;
@@ -905,14 +903,14 @@ exports.handler=async envelope=>{
         if(pageOrder(state).includes(display?.page))state.page=display.page;
         else if(state.layout)state.page=pageOrder(state)[0];
       }
-      const [lights,lock,room,media,library,mode,cameraInfo,,spotify,lockCapabilities]=await Promise.all([
-        Promise.all(roomSlots(state).map(slot=>slotLookup(slot.entity_id,state))),lookup(config.lock),lookup(config.room),lookup(config.media),loadLibrary('').then(async saved=>{const upstream=await recentlyPlayed(saved).catch(()=>[]);const existing=state.recent||[];state.recent=[...existing,...upstream.filter(item=>!existing.some(entry=>entry.uri===item.uri))].slice(0,8);return saved;}).catch(()=>[]),config.bridge?lookup('input_boolean.ready_room_studio_mode_active'):null,config.bridge?getCamera(state).catch(()=>null):null,config.bridge?loadPhotos(state).catch(()=>null):null,config.bridge?lookup(config.spotify).then(async result=>{const found=setSpotifyState(state,result)||await refreshArtwork(state).catch(()=>false);if(found)await ensureTrackArtwork(state);return found;}):null,config.bridge?ha('/api/capabilities/lock').catch(()=>null):null
+      const [lights,lock,room,media,library,cameraInfo,,spotify,lockCapabilities]=await Promise.all([
+        Promise.all(roomSlots(state).map(slot=>slotLookup(slot.entity_id,state))),lookup(config.lock),lookup(config.room),lookup(config.media),loadLibrary('').then(async saved=>{const upstream=await recentlyPlayed(saved).catch(()=>[]);const existing=state.recent||[];state.recent=[...existing,...upstream.filter(item=>!existing.some(entry=>entry.uri===item.uri))].slice(0,8);return saved;}).catch(()=>[]),config.bridge?getCamera(state).catch(()=>null):null,config.bridge?loadPhotos(state).catch(()=>null):null,config.bridge?lookup(config.spotify).then(async result=>{const found=setSpotifyState(state,result)||await refreshArtwork(state).catch(()=>false);if(found)await ensureTrackArtwork(state);return found;}):null,config.bridge?ha('/api/capabilities/lock').catch(()=>null):null
       ]);
       state.connected=Boolean(room);
       console.info('Studio Panel Lab bridge check',JSON.stringify({
         room:state.connected,lights:lights.filter(Boolean).length,media:Boolean(media),camera:Boolean(cameraInfo?.video),playlists:library.length
       }));
-      state.mode=mode?.state==='on';state.cameraUrl=cameraInfo?.video;state.cameraPoster=cameraInfo?.poster;
+      state.cameraUrl=cameraInfo?.video;state.cameraPoster=cameraInfo?.poster;
       setLayoutControlState(state,lights);
       state.locked=lock?.state==='locked'?true:lock?.state==='unlocked'?false:null;
       state.allowUnlock=lockCapabilities?.unlock===true;
