@@ -107,4 +107,12 @@ In the Alexa Developer Console, verify that **Build → Permissions → Timers**
 
 If the recovery automation reopens Studio Panel Lab while you are watching YouTube, temporarily switch off recovery for that Echo in Studio Panel Lab Manager. Turn it back on afterwards.
 
+### Enable Alexa smart-home voice handoff
+
+Update the Home Assistant integration, the skill code and the en-GB interaction model. Rebuild the model and deploy the code in the Alexa developer console. Register the Echo in the Studio Panel Lab manager. Add `allow_voice_smart_home: true` to the existing `studio_panel_lab:` configuration, then check the configuration and restart Home Assistant. Leave this option off if you do not want the skill to send smart-home commands to Alexa.
+
+Try “Alexa, open the dining room curtains,” “Alexa, turn on the kitchen lights,” or “Alexa, set the bedroom lights to 50 percent.” Use the device, group or routine name that Alexa recognises. When Alexa discovers a newly exposed Home Assistant device, it is available to the handoff for supported commands without editing the skill. If it is missing from Alexa, say “Alexa, discover new devices.”
+
+The handoff sends supported commands through the registered Echo's Alexa Media Player connection. Alexa resolves the target and executes the command. The dashboard briefly closes and Home Assistant requests that it reopen on that Echo three seconds after dispatch. Unlocking and disarming are excluded from the handoff.
+
 The skill handles the voice commands configured in its interaction model. For other Alexa requests, exit the skill first or use the separate Silk dashboard setup.
