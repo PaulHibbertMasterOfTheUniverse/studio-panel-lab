@@ -57,7 +57,7 @@ Keep this file private in your skill bucket. Do not paste it into a ChatGPT conv
 
 ## Recovery
 
-Import `home_assistant/blueprints/display_recovery.yaml` into Home Assistant. Create one automation per Echo and select that Echo’s media player and its matching Studio Panel Lab display sensor. The automation reopens the skill if the display stops reporting. To expose its switch in the manager, add a mapping under `recovery` on the card, from Echo media-player entity ID to recovery automation entity ID.
+Import `home_assistant/blueprints/display_recovery.yaml` into Home Assistant. Create one automation per Echo and select that Echo’s media player and its matching Studio Panel Lab display sensor. The automation reopens the skill if the display stops reporting or has not yet checked in after Home Assistant starts. To expose its switch in the manager, add a mapping under `recovery` on the card, from Echo media-player entity ID to recovery automation entity ID.
 
 ## Optional dashboard features
 
