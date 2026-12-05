@@ -435,7 +435,14 @@ class PanelView(HomeAssistantView):
             previous = self.hass.states.get(sensor)
             pending = self.requested_page(sensor)
             layout = self.layout(request)
-            return self.json({"page": pending if pending is not None else previous.attributes.get("page", 0) if previous else 0, "layout": layout, "apply_layout": self.pending_layout(sensor), "playback_targets": self.playback_targets(request, layout)})
+            entries = self.hass.config_entries.async_entries(DOMAIN)
+            return self.json({
+                "page": pending if pending is not None else previous.attributes.get("page", 0) if previous else 0,
+                "layout": layout,
+                "apply_layout": self.pending_layout(sensor),
+                "playback_targets": self.playback_targets(request, layout),
+                "voice_device_chime": entries[0].options.get("voice_device_chime", True) if entries else True,
+            })
         layout = self.layout(request)
         media_target = self.playback_targets(request, layout)["media"]
         if action is None and kind == "quick" and name == "status":
@@ -774,6 +781,8 @@ async def async_setup(hass, config):
     layout_lock = asyncio.Lock()
     websocket_api.async_register_command(hass, manage_layout)
     hass.http.register_view(PanelView(hass, ("Bearer " + token).encode(), photo_key, settings))
+    if not hass.config_entries.async_entries(DOMAIN):
+        hass.async_create_task(hass.config_entries.flow.async_init(DOMAIN, context={"source": "import"}))
     register_lock = asyncio.Lock()
 
     async def register_display(call):
@@ -845,4 +854,14 @@ async def async_setup(hass, config):
         schema=vol.Schema({vol.Required("page"): vol.All(vol.Coerce(int), vol.Range(min=1, max=10)),
                            vol.Optional("echo_show"): cv.entity_id}),
     )
+    return True
+
+
+async def async_setup_entry(hass, entry):
+    """Expose settings for the existing YAML-configured bridge."""
+    return True
+
+
+async def async_unload_entry(hass, entry):
+    """Allow Home Assistant to unload the settings entry."""
     return True
