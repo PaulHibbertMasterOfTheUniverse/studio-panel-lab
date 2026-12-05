@@ -975,6 +975,31 @@ exports.handler=async envelope=>{
   const interfaces=envelope.context.System.device.supportedInterfaces;
   state.deviceQuery=displayEndpoint.includes('?')?displayEndpoint.slice(displayEndpoint.indexOf('?')):'';
   state.nativeVideo=Object.prototype.hasOwnProperty.call(interfaces,'VideoApp');
+  // The broader "run" intent can also capture the more specific routine phrase.
+  const routineQuery = intentName === 'RunPanelRoutineIntent'
+    ? /^routine\s+(.+)$/i.exec(request.intent.slots?.DeviceQuery?.value?.trim() || '')?.[1]
+    : undefined;
+  if (intentName === 'RunStudioRoutineIntent' || routineQuery) {
+    const phrase = routineQuery || request.intent.slots?.RoutinePhrase?.value?.trim();
+    if (!phrase) return speech('Say run routine followed by its name.');
+    if (demo || !config.bridge || !state.deviceQuery) {
+      return speech('Register this Echo in Studio Panel Lab first.');
+    }
+    try {
+      const result = await ha('/api/voice/routine' + state.deviceQuery, { phrase });
+      return {
+        version: '1.0',
+        sessionAttributes: { panel: state },
+        response: {
+          shouldEndSession: false,
+          ...(result?.chime !== false ? { outputSpeech: acknowledgementChime } : {})
+        }
+      };
+    } catch (error) {
+      return speech(error.status === 404 ? 'I could not find that Studio Panel Lab routine.'
+        : 'I could not complete that Studio Panel Lab routine.');
+    }
+  }
   if (alexaSmartHomeActions.has(intentName) || intentName === 'WantPanelActionIntent') {
     const command = alexaSmartHomeRequest(request.intent);
     if (!command) return speech('Tell me the smart-home device and what you want it to do.');

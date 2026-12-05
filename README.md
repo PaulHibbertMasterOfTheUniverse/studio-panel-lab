@@ -107,6 +107,12 @@ In the Alexa Developer Console, verify that **Build → Permissions → Timers**
 
 If the recovery automation reopens Studio Panel Lab while you are watching YouTube, temporarily switch off recovery for that Echo in Studio Panel Lab Manager. Turn it back on afterwards.
 
+### Studio Panel Lab routines
+
+In the Home Assistant manager, select **Routines → Manage routines**. Enter a trigger phrase and add one or more Home Assistant actions. You can control lights, switches, fans and covers, or activate existing scenes and scripts. Actions run in the order shown.
+
+On a registered Echo with the dashboard open, say **“Alexa, run routine Chill Out Mode”**, substituting your saved phrase. Update the integration, manager, skill code and English UK interaction model together. Rebuild the model and deploy the skill code once. Subsequent edits in the manager take effect without a rebuild.
+
 ### Enable Alexa smart-home voice handoff
 
 Update the Home Assistant integration, the skill code and the en-GB interaction model. Rebuild the model and deploy the code in the Alexa developer console. Register the Echo in the Studio Panel Lab manager. Add `allow_voice_smart_home: true` to the existing `studio_panel_lab:` configuration, then check the configuration and restart Home Assistant. Leave this option off if you do not want the skill to send smart-home commands to Alexa.

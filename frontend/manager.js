@@ -34,6 +34,7 @@ class StudioPanelLabManager extends HTMLElement {
 
   async perform(action, target, kind, enabled) {
     if (this.pending || !this.home) return;
+    if (action === 'routines') { await this.editRoutines(); return; }
     if (action === 'layout') { await this.editLayout(target); return; }
     this.pending = true;
     this.message = '';
@@ -65,6 +66,152 @@ class StudioPanelLabManager extends HTMLElement {
     } finally {
       this.pending = false;
       this.render();
+    }
+  }
+
+  async editRoutines() {
+    if (this.shadowRoot.querySelector('dialog')) return;
+    const actions = {
+      light: {turn_on: 'Turn on', turn_off: 'Turn off', brightness: 'Set brightness'},
+      switch: {turn_on: 'Turn on', turn_off: 'Turn off'},
+      cover: {open_cover: 'Open', close_cover: 'Close', set_cover_position: 'Set position'},
+      fan: {turn_on: 'Turn on', turn_off: 'Turn off'},
+      scene: {turn_on: 'Activate scene'},
+      script: {turn_on: 'Run script'},
+    };
+    const entities = Object.entries(this.home.states)
+      .filter(([id]) => Object.hasOwn(actions, id.split('.')[0]))
+      .sort(([a, x], [b, y]) => (x.attributes.friendly_name || a).localeCompare(y.attributes.friendly_name || b));
+    const dialog = document.createElement('dialog');
+    dialog.innerHTML = `<style>
+      dialog{box-sizing:border-box;width:min(720px,96vw);max-height:88vh;border:1px solid var(--divider-color);
+        background:var(--card-background-color);color:var(--primary-text-color);border-radius:16px;padding:22px}
+      dialog::backdrop{background:#0009}
+      form,.steps{display:grid;gap:10px} .routine-row,.routine-buttons{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+      .routine-row select{flex:1;min-width:125px} dialog input{font:inherit;color:inherit;background:transparent;
+        border:1px solid var(--divider-color);border-radius:8px;padding:8px}
+      dialog input[type=number]{width:5em}
+    </style><h1>Routines</h1>
+      <p>On your Echo, say “Alexa, run routine” followed by the trigger phrase.</p>
+      <label>Saved routine <select class="saved"></select></label>
+      <form>
+        <label>Trigger phrase <input class="phrase" required maxlength="100" placeholder="Chill out mode"></label>
+        <div class="steps"></div>
+        <div class="routine-buttons">
+          <button type="button" class="secondary add">Add action</button>
+          <button type="submit">Save routine</button>
+          <button type="button" class="secondary delete" hidden>Delete routine</button>
+          <button type="button" class="secondary close">Close</button>
+        </div>
+      </form><p role="status">Loading routines…</p>`;
+    this.shadowRoot.append(dialog);
+    dialog.addEventListener('close', () => { dialog.remove(); this.render(); });
+    dialog.querySelector('.close').onclick = () => dialog.close();
+    dialog.showModal();
+    const form = dialog.querySelector('form');
+    const saved = dialog.querySelector('.saved');
+    const phrase = dialog.querySelector('.phrase');
+    const steps = dialog.querySelector('.steps');
+    const status = dialog.querySelector('[role=status]');
+    const remove = dialog.querySelector('.delete');
+    const add = dialog.querySelector('.add');
+    const ws = (data = {}) => this.home.callWS({type: 'studio_panel_lab/routines', ...data});
+    let routines = [];
+    const option = (value, name) => new Option(name, value);
+    const addStep = (step = {}) => {
+      if (steps.children.length >= 12) return;
+      const row = document.createElement('div');
+      row.className = 'routine-row';
+      row.innerHTML = `<select aria-label="Device or scene" required></select>
+        <select aria-label="Action" required></select>
+        <input type="number" aria-label="Percentage" min="0" max="100" step="1">
+        <button type="button" class="secondary">Remove action</button>`;
+      const [entity, action, level, deleteStep] = row.children;
+      entity.replaceChildren(option('', 'Choose a device, scene or script'),
+        ...entities.map(([id, state]) => option(id, state.attributes.friendly_name || id)));
+      if (step.entity_id && !entities.some(([id]) => id === step.entity_id)) {
+        entity.add(option(step.entity_id, step.entity_id + ' (unavailable)'));
+      }
+      entity.value = step.entity_id || '';
+      const showLevel = () => {
+        level.hidden = !['brightness', 'set_cover_position'].includes(action.value);
+        level.required = !level.hidden;
+      };
+      const showActions = (selected) => {
+        const choices = actions[entity.value.split('.')[0]] || {};
+        action.replaceChildren(option('', 'Choose an action'),
+          ...Object.entries(choices).map(([value, label]) => option(value, label)));
+        action.value = selected || (Object.keys(choices).length === 1 ? Object.keys(choices)[0] : '');
+        showLevel();
+      };
+      showActions(step.action);
+      level.value = step.level ?? '';
+      entity.onchange = () => { level.value = ''; showActions(); };
+      action.onchange = showLevel;
+      deleteStep.onclick = () => { row.remove(); add.disabled = false; };
+      steps.append(row);
+      add.disabled = steps.children.length >= 12;
+    };
+    const edit = () => {
+      const routine = routines.find(({phrase}) => phrase === saved.value);
+      phrase.value = routine?.phrase || '';
+      remove.hidden = !routine;
+      steps.replaceChildren();
+      add.disabled = false;
+      for (const step of routine?.steps || [{}]) addStep(step);
+    };
+    const refresh = (items, selected = '') => {
+      routines = items.sort((a, b) => a.phrase.localeCompare(b.phrase));
+      saved.replaceChildren(option('', 'New routine'), ...routines.map(({phrase}) => option(phrase, phrase)));
+      saved.value = selected;
+      edit();
+    };
+    const update = async (data, selected, message) => {
+      if (form.inert) return;
+      form.inert = true;
+      saved.disabled = true;
+      try {
+        refresh(await ws(data), selected);
+        status.textContent = message;
+      } catch (error) {
+        status.textContent = error?.message || 'Home Assistant could not save the routine.';
+      } finally {
+        form.inert = false;
+        saved.disabled = false;
+      }
+    };
+    saved.onchange = edit;
+    add.onclick = () => addStep();
+    remove.onclick = () => {
+      if (saved.value && confirm(`Delete “${saved.value}”?`)) {
+        void update({delete: saved.value}, '', 'Routine deleted.');
+      }
+    };
+    form.onsubmit = (event) => {
+      event.preventDefault();
+      const name = phrase.value.trim();
+      if (!name || !steps.children.length) {
+        status.textContent = 'Enter a trigger phrase and add at least one action.';
+        return;
+      }
+      const actionSteps = Array.from(steps.children, ({children: [entity, action, level]}) => ({
+        entity_id: entity.value, action: action.value, ...(level.hidden ? {} : {level: Number(level.value)}),
+      }));
+      void update({
+        ...(saved.value ? {original: saved.value} : {}), routine: {phrase: name, steps: actionSteps},
+      }, name, 'Routine saved.');
+    };
+    form.inert = true;
+    saved.disabled = true;
+    try {
+      refresh(await ws());
+      form.inert = false;
+      saved.disabled = false;
+      status.textContent = '';
+    } catch (error) {
+      form.inert = false;
+      form.querySelectorAll('button:not(.close), input, select').forEach((control) => { control.disabled = true; });
+      status.textContent = error?.message || 'Could not load routines.';
     }
   }
 
@@ -313,6 +460,10 @@ class StudioPanelLabManager extends HTMLElement {
     <ha-card>
       <h1>Studio Panel Lab</h1>
       ${cards || '<p>No display has checked in yet.</p>'}
+      <section>
+        <h2>Routines</h2>
+        <button class="secondary" data-action="routines"${disabled}>Manage routines</button>
+      </section>
       <section>
         <h2>Register an Echo Show</h2>
         <p>Open the skill on the new Echo first, then select its display and media player.</p>
