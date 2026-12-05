@@ -245,6 +245,7 @@ class PanelView(HomeAssistantView):
         self.allow_lock = settings.get("allow_lock") is True
         self.allow_unlock = settings.get("allow_unlock") is True
         self.allow_voice_music = settings.get("allow_voice_music") is True
+        self.allow_voice_smart_home = settings.get("allow_voice_smart_home") is True
         self.quick_locks = {entity for entity in settings.get("quick_lock_entities", []) if isinstance(entity, str) and entity.startswith("lock.")}
         self.photo_key = photo_key
         self.allow_camera_snapshot = settings.get("allow_camera_snapshot") is True
@@ -530,10 +531,37 @@ class PanelView(HomeAssistantView):
             query, re.IGNORECASE,
         ):
             raise web.HTTPBadRequest()
-        self.hass.async_create_task(self.relay_music(echo, query))
+        self.hass.async_create_task(self.relay_alexa_command(echo, f"play {query}"))
         return self.json({"queued": True, "chime": display_chimes(self.hass.data[DOMAIN], echo)["music"]})
 
-    async def relay_music(self, echo, query):
+    async def voice_smart_home(self, request):
+        if not self.allow_voice_smart_home:
+            raise web.HTTPForbidden()
+        echo = self.hass.data[DOMAIN]["echo_bindings"].get(request.query.get("device"))
+        if not echo:
+            raise web.HTTPForbidden()
+        if request.content_type != "application/json" or not 0 < (request.content_length or 0) <= 768:
+            raise web.HTTPBadRequest()
+        try:
+            data = await request.json()
+        except ValueError as exc:
+            raise web.HTTPBadRequest() from exc
+        if not isinstance(data, dict) or set(data) != {"verb", "target"}:
+            raise web.HTTPBadRequest()
+        verb, target = data["verb"], data["target"]
+        if not isinstance(verb, str) or verb not in {"open", "close", "turn on", "turn off", "set", "run", "start", "lock"}:
+            raise web.HTTPBadRequest()
+        if not isinstance(target, str) or not 1 <= len(target) <= 120:
+            raise web.HTTPBadRequest()
+        target = target.strip()
+        if not re.fullmatch(r"[\w '’&.%\-]+", target) or not any(ch.isalnum() for ch in target):
+            raise web.HTTPBadRequest()
+        if re.search(r"\b(?:and then|after that|unlock|disarm)\b", target, re.IGNORECASE):
+            raise web.HTTPBadRequest()
+        self.hass.async_create_task(self.relay_alexa_command(echo, f"{verb} {target}", reopen_dashboard=True))
+        return self.json({"queued": True, "chime": display_chimes(self.hass.data[DOMAIN], echo)["smart_home"]})
+
+    async def relay_alexa_command(self, echo, command, *, reopen_dashboard=False):
         # Leave time for the Alexa skill session to close before dispatching.
         await asyncio.sleep(2)
         try:
@@ -542,17 +570,33 @@ class PanelView(HomeAssistantView):
                 {
                     "entity_id": echo,
                     "media": {
-                        "media_content_id": f"play {query}",
+                        "media_content_id": command,
                         "media_content_type": "custom",
                     },
                 },
                 blocking=True,
             )
         except HomeAssistantError:
-            _LOGGER.warning("Studio Panel Lab could not relay a music request to %s", echo)
+            _LOGGER.warning("Studio Panel Lab could not relay an Alexa request to %s", echo)
+            return
+        if reopen_dashboard:
+            await asyncio.sleep(3)
+            try:
+                await self.hass.services.async_call(
+                    "media_player", "play_media",
+                    {"entity_id": echo, "media": {
+                        "media_content_id": "open studio panel lab",
+                        "media_content_type": "custom",
+                    }},
+                    blocking=True,
+                )
+            except HomeAssistantError:
+                _LOGGER.warning("Studio Panel Lab could not reopen the dashboard on %s", echo)
 
     async def post(self, request, kind, name, action=None):
         self.authenticate(request)
+        if action is None and kind == "voice" and name == "smart_home":
+            return await self.voice_smart_home(request)
         if action is None and kind == "voice" and name in {"music", "pause"}:
             return await self.voice_playback(request, name)
         if action is None and kind == "display" and name == "lab":
