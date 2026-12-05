@@ -893,6 +893,24 @@ function panelBrightness(value) {
   return (tens.indexOf(ten) + 2) * 10 + (unit ? units.indexOf(unit) : 0);
 }
 
+const alexaSmartHomeActions = new Map([
+  ['OpenPanelDeviceIntent', 'open'], ['ClosePanelDeviceIntent', 'close'],
+  ['TurnPanelDeviceOnIntent', 'turn on'], ['TurnPanelDeviceOffIntent', 'turn off'],
+  ['SetPanelBrightnessIntent', 'set'], ['RunPanelRoutineIntent', 'run'],
+  ['StartPanelDeviceIntent', 'start'], ['LockPanelDeviceIntent', 'lock']
+]);
+
+function alexaSmartHomeRequest(intent) {
+  const query = intent.slots?.DeviceQuery?.value;
+  if (typeof query !== 'string' || !query.trim()) return null;
+  if (intent.name === 'WantPanelActionIntent') {
+    const match = /^(.+?)\s+to\s+(open|close|turn on|turn off|start)$/i.exec(query.trim());
+    return match ? { verb: match[2].toLowerCase(), target: match[1] } : null;
+  }
+  const verb = alexaSmartHomeActions.get(intent.name);
+  return verb ? { verb, target: query.trim() } : null;
+}
+
 async function controlPanelDevice(intent, deviceQuery) {
   const action = panelDeviceActions.get(intent.name);
   const query = intent.slots?.DeviceQuery?.value;
@@ -957,6 +975,28 @@ exports.handler=async envelope=>{
   const interfaces=envelope.context.System.device.supportedInterfaces;
   state.deviceQuery=displayEndpoint.includes('?')?displayEndpoint.slice(displayEndpoint.indexOf('?')):'';
   state.nativeVideo=Object.prototype.hasOwnProperty.call(interfaces,'VideoApp');
+  if (alexaSmartHomeActions.has(intentName) || intentName === 'WantPanelActionIntent') {
+    const command = alexaSmartHomeRequest(request.intent);
+    if (!command) return speech('Tell me the smart-home device and what you want it to do.');
+    if (!demo && config.bridge && state.deviceQuery) {
+      try {
+        const queued = await ha('/api/voice/smart_home' + state.deviceQuery, command);
+        return {
+          version: '1.0',
+          response: {
+            shouldEndSession: true,
+            ...(queued?.chime !== false ? { outputSpeech: acknowledgementChime } : {})
+          }
+        };
+      } catch (error) {
+        if (error.status !== 403 && error.status !== 404) {
+          console.warn('Studio Panel Lab Alexa smart-home relay failed:', error.status || error.name);
+          return speech('I could not send that smart-home request to Alexa.');
+        }
+      }
+    }
+    if (!panelDeviceActions.has(intentName)) return speech('Alexa smart-home relay is not enabled for this Echo.');
+  }
   if (panelDeviceActions.has(intentName)) {
     let message = 'Register this Echo and select its dashboard devices in Home Assistant.';
     if (!demo && config.bridge && state.deviceQuery) {
