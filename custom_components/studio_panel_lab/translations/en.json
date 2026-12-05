@@ -1,0 +1,18 @@
+{
+  "config": {
+    "abort": {
+      "already_configured": "Studio Panel Lab is already configured.",
+      "yaml_required": "Set up Studio Panel Lab in configuration.yaml and restart Home Assistant first."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Voice acknowledgements",
+        "data": {
+          "voice_device_chime": "Play acknowledgement chime for voice-controlled lights and switches"
+        }
+      }
+    }
+  }
+}
