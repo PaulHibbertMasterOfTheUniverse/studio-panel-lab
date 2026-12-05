@@ -1,6 +1,6 @@
 blueprint:
   name: Recover a Studio Panel Lab display
-  description: Reopen the skill on one paired Echo Show when its display stops reporting.
+  description: Reopen the skill on one paired Echo Show when its display has not checked in or stops reporting.
   domain: automation
   input:
     echo_show:
@@ -30,9 +30,10 @@ conditions:
   - condition: template
     value_template: >-
       {% set panel = states[display_sensor] %}
-      {{ panel is not none and states(echo_show) not in ['unavailable', 'unknown']
+      {{ states(echo_show) not in ['unavailable', 'unknown']
          and as_timestamp(now()) - as_timestamp(this.attributes.last_triggered, 0) >= 30
-         and (panel.state == 'hidden' or as_timestamp(now()) - as_timestamp(panel.last_reported, 0) >= 12) }}
+         and (panel is none or panel.state in ['unavailable', 'unknown']
+              or panel.state == 'hidden' or as_timestamp(now()) - as_timestamp(panel.last_reported, 0) >= 12) }}
 actions:
   - action: logbook.log
     continue_on_error: true
@@ -41,7 +42,8 @@ actions:
       entity_id: "{{ display_sensor }}"
       message: >-
         {% set panel = states[display_sensor] %}
-        Relaunch requested on {{ echo_show }} ({{ 'hidden' if panel.state == 'hidden' else 'stale display report' }}).
+        Relaunch requested on {{ echo_show }} ({{ 'no display report' if panel is none or panel.state in ['unavailable', 'unknown']
+           else 'hidden' if panel.state == 'hidden' else 'stale display report' }}).
   - action: media_player.play_media
     target:
       entity_id: !input echo_show
