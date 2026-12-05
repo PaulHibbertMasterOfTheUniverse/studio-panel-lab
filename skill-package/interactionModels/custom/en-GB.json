@@ -196,6 +196,18 @@
           "samples": [
             "I want {DeviceQuery}"
           ]
+        },
+        {
+          "name": "RunStudioRoutineIntent",
+          "slots": [
+            {
+              "name": "RoutinePhrase",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "run routine {RoutinePhrase}"
+          ]
         }
       ],
       "types": []
