@@ -1003,8 +1003,8 @@ exports.handler=async envelope=>{
       if (intentName === 'PlayPanelMusicIntent') {
         const query = request.intent.slots?.MusicQuery?.value?.trim();
         if (!query) return panel({ message: 'Tell me which song, artist or genre to play.' });
-        await ha('/api/voice/music' + state.deviceQuery, { query });
-        exit.response.outputSpeech = acknowledgementChime;
+        const queued = await ha('/api/voice/music' + state.deviceQuery, { query });
+        if (queued?.chime !== false) exit.response.outputSpeech = acknowledgementChime;
         return exit;
       }
       await ha('/api/voice/pause' + state.deviceQuery, {});
