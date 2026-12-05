@@ -37,6 +37,33 @@ QUICK_ACTIONS = {
     "script": "turn_on", "scene": "turn_on", "input_button": "press",
 }
 QUICK_DOMAINS = {*QUICK_ACTIONS, "lock"}
+ROUTINE_ACTIONS = {
+    "light": {"turn_on", "turn_off", "brightness"},
+    "switch": {"turn_on", "turn_off"},
+    "cover": {"open_cover", "close_cover", "set_cover_position"},
+    "fan": {"turn_on", "turn_off"},
+    "scene": {"turn_on"},
+    "script": {"turn_on"},
+}
+
+
+def routine_key(phrase):
+    return " ".join(phrase.casefold().split())
+
+
+def routine_service(step):
+    domain = step["entity_id"].split(".", 1)[0]
+    action = step["action"]
+    if action not in ROUTINE_ACTIONS.get(domain, ()):
+        raise ValueError("Choose an action supported by the selected entity.")
+    data = {"entity_id": step["entity_id"]}
+    if action in {"brightness", "set_cover_position"}:
+        if "level" not in step:
+            raise ValueError("Enter a percentage for this action.")
+        data["brightness_pct" if action == "brightness" else "position"] = step["level"]
+    return domain, "turn_on" if action == "brightness" else action, data
+
+
 IMAGE_LIMIT = 16 * 1024 * 1024
 MEDIA_ACTIONS = ("volume_set", "media_play_pause", "media_next_track", "media_previous_track")
 SPOTIFY_ACTIONS = (
@@ -595,6 +622,29 @@ class PanelView(HomeAssistantView):
 
     async def post(self, request, kind, name, action=None):
         self.authenticate(request)
+        if action is None and kind == "voice" and name == "routine":
+            runtime = self.hass.data[DOMAIN]
+            echo = runtime["echo_bindings"].get(request.query.get("device"))
+            if not echo:
+                raise web.HTTPForbidden()
+            try:
+                data = json.loads(await request.content.read(1024))
+                phrase = data["phrase"]
+                if not isinstance(phrase, str) or not 1 <= len(phrase) <= 100:
+                    raise ValueError()
+            except (ValueError, TypeError, KeyError) as exc:
+                raise web.HTTPBadRequest() from exc
+            routine = runtime["routines"].get(routine_key(phrase))
+            if routine is None:
+                raise web.HTTPNotFound()
+            steps = [routine_service(step) for step in routine["steps"]]
+            if any(self.hass.states.get(data["entity_id"]) is None
+                   or not self.hass.services.has_service(domain, service)
+                   for domain, service, data in steps):
+                raise web.HTTPConflict()
+            for domain, service, data in steps:
+                await self.hass.services.async_call(domain, service, data, blocking=True)
+            return self.json({"chime": display_chimes(runtime, echo)["smart_home"]})
         if action is None and kind == "voice" and name == "smart_home":
             return await self.voice_smart_home(request)
         if action is None and kind == "voice" and name in {"music", "pause"}:
@@ -763,6 +813,59 @@ async def async_setup(hass, config):
     stored_layouts = await layout_store.async_load()
     if isinstance(stored_layouts, dict):
         layouts.update(stored_layouts)
+
+    routine_store = Store(hass, 1, f"{DOMAIN}.routines")
+    routines = await routine_store.async_load() or {}
+    runtime["routines"] = routines
+    routine_lock = asyncio.Lock()
+    phrase_schema = vol.All(str, str.strip, vol.Length(min=1, max=100))
+
+    @websocket_api.websocket_command({
+        vol.Required("type"): f"{DOMAIN}/routines",
+        vol.Optional("original"): phrase_schema,
+        vol.Optional("delete"): phrase_schema,
+        vol.Optional("routine"): {
+            vol.Required("phrase"): phrase_schema,
+            vol.Required("steps"): vol.All([{
+                vol.Required("entity_id"): cv.entity_id,
+                vol.Required("action"): str,
+                vol.Optional("level"): vol.All(
+                    int, vol.Range(min=0, max=100)),
+            }], vol.Length(min=1, max=12)),
+        },
+    })
+    @websocket_api.async_response
+    async def manage_routines(hass, connection, message):
+        if not connection.user.is_admin:
+            connection.send_error(message["id"], "unauthorized", "Administrator access required")
+            return
+        routine = message.get("routine")
+        async with routine_lock:
+            updated = dict(routines)
+            try:
+                if "delete" in message:
+                    updated.pop(routine_key(message["delete"]), None)
+                elif routine:
+                    key = routine_key(routine["phrase"])
+                    original = routine_key(message.get("original", ""))
+                    if key in updated and key != original:
+                        raise ValueError("That phrase is already in use.")
+                    for step in routine["steps"]:
+                        routine_service(step)
+                        if hass.states.get(step["entity_id"]) is None:
+                            raise ValueError("One of the selected entities no longer exists.")
+                    updated.pop(original, None)
+                    updated[key] = routine
+            except ValueError as exc:
+                connection.send_error(message["id"], "invalid_routine", str(exc))
+                return
+            if updated != routines:
+                await routine_store.async_save(updated)
+                routines.clear()
+                routines.update(updated)
+            connection.send_result(message["id"], list(routines.values()))
+
+    websocket_api.async_register_command(hass, manage_routines)
 
     slot_schema = {vol.Required("entity_id"): cv.entity_id, vol.Required("label"): str}
 
