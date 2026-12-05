@@ -783,6 +783,7 @@ async function change(state,args,demo){
   }
   state.message='This control is unavailable';
 }
+const acknowledgementChime = { type: 'SSML', ssml: '<speak><audio src="soundbank://soundlibrary/ui/gameshow/amzn_ui_sfx_gameshow_tally_positive_01"/></speak>' };
 function speech(message){return {version:'1.0',response:{outputSpeech:{type:'PlainText',text:message},shouldEndSession:true}};}
 const timerPermission = 'alexa::alerts:timers:skill:readwrite';
 const timerApiOrigins = new Set([
@@ -928,7 +929,7 @@ async function controlPanelDevice(intent, deviceQuery) {
   const data = { entity_id: entityId };
   if (action === 'brightness' && brightness > 0) data.brightness_pct = brightness;
   await service(domain, serviceName, data, deviceQuery);
-  return '';
+  return display.voice_device_chime === false ? null : '';
 }
 
 exports.handler=async envelope=>{
@@ -974,7 +975,8 @@ exports.handler=async envelope=>{
           type: 'Alexa.Presentation.APL.RenderDocument', token: 'studio-panel-lab',
           document: view(state, demo, envelope.context.Viewport), datasources: {}
         }],
-        ...(message ? { outputSpeech: { type: 'PlainText', text: message } } : {})
+        ...(message === '' ? { outputSpeech: acknowledgementChime } :
+          message ? { outputSpeech: { type: 'PlainText', text: message } } : {})
       }
     };
   }
@@ -1002,10 +1004,7 @@ exports.handler=async envelope=>{
         const query = request.intent.slots?.MusicQuery?.value?.trim();
         if (!query) return panel({ message: 'Tell me which song, artist or genre to play.' });
         await ha('/api/voice/music' + state.deviceQuery, { query });
-        exit.response.outputSpeech = {
-          type: 'SSML',
-          ssml: '<speak><audio src="soundbank://soundlibrary/ui/gameshow/amzn_ui_sfx_gameshow_tally_positive_01"/></speak>'
-        };
+        exit.response.outputSpeech = acknowledgementChime;
         return exit;
       }
       await ha('/api/voice/pause' + state.deviceQuery, {});
