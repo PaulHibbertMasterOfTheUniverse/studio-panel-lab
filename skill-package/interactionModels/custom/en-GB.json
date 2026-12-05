@@ -124,6 +124,78 @@
             "set {DeviceQuery}",
             "adjust brightness for {DeviceQuery}"
           ]
+        },
+        {
+          "name": "OpenPanelDeviceIntent",
+          "slots": [
+            {
+              "name": "DeviceQuery",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "open {DeviceQuery}"
+          ]
+        },
+        {
+          "name": "ClosePanelDeviceIntent",
+          "slots": [
+            {
+              "name": "DeviceQuery",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "close {DeviceQuery}"
+          ]
+        },
+        {
+          "name": "RunPanelRoutineIntent",
+          "slots": [
+            {
+              "name": "DeviceQuery",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "run {DeviceQuery}"
+          ]
+        },
+        {
+          "name": "StartPanelDeviceIntent",
+          "slots": [
+            {
+              "name": "DeviceQuery",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "start {DeviceQuery}"
+          ]
+        },
+        {
+          "name": "LockPanelDeviceIntent",
+          "slots": [
+            {
+              "name": "DeviceQuery",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "lock {DeviceQuery}"
+          ]
+        },
+        {
+          "name": "WantPanelActionIntent",
+          "slots": [
+            {
+              "name": "DeviceQuery",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "I want {DeviceQuery}"
+          ]
         }
       ],
       "types": []
