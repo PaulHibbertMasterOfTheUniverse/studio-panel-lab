@@ -38,6 +38,8 @@ QUICK_ACTIONS = {
 }
 QUICK_DOMAINS = {*QUICK_ACTIONS, "lock"}
 ROUTINE_ACTIONS = {
+    "input_button": {"press"},
+    "input_boolean": {"turn_on", "turn_off"},
     "light": {"turn_on", "turn_off", "brightness"},
     "switch": {"turn_on", "turn_off"},
     "cover": {"open_cover", "close_cover", "set_cover_position"},
