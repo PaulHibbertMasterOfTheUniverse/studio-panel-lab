@@ -72,6 +72,8 @@ class StudioPanelLabManager extends HTMLElement {
   async editRoutines() {
     if (this.shadowRoot.querySelector('dialog')) return;
     const actions = {
+      input_button: {press: 'Press button'},
+      input_boolean: {turn_on: 'Turn on', turn_off: 'Turn off'},
       light: {turn_on: 'Turn on', turn_off: 'Turn off', brightness: 'Set brightness'},
       switch: {turn_on: 'Turn on', turn_off: 'Turn off'},
       cover: {open_cover: 'Open', close_cover: 'Close', set_cover_position: 'Set position'},
@@ -128,7 +130,7 @@ class StudioPanelLabManager extends HTMLElement {
         <button type="button" class="secondary">Remove action</button>`;
       const [entity, action, level, deleteStep] = row.children;
       entity.replaceChildren(option('', 'Choose a device, scene or script'),
-        ...entities.map(([id, state]) => option(id, state.attributes.friendly_name || id)));
+        ...entities.map(([id, state]) => option(id, state.attributes.friendly_name ? `${state.attributes.friendly_name} (${id})` : id)));
       if (step.entity_id && !entities.some(([id]) => id === step.entity_id)) {
         entity.add(option(step.entity_id, step.entity_id + ' (unavailable)'));
       }
