@@ -16,7 +16,7 @@ class StudioPanelLabManager extends HTMLElement {
     });
     this.shadowRoot.addEventListener('click', ({target}) => {
       const button = target.closest('button[data-action]');
-      if (button) this.perform(button.dataset.action, button.dataset.target);
+      if (button) this.perform(button.dataset.action, button.dataset.target, button.dataset.kind, button.dataset.enabled);
     });
   }
 
@@ -32,7 +32,7 @@ class StudioPanelLabManager extends HTMLElement {
     this.render();
   }
 
-  async perform(action, target) {
+  async perform(action, target, kind, enabled) {
     if (this.pending || !this.home) return;
     if (action === 'layout') { await this.editLayout(target); return; }
     this.pending = true;
@@ -44,6 +44,10 @@ class StudioPanelLabManager extends HTMLElement {
           echo_show: target, page: this.selection[target] || '1',
         });
         this.message = 'Page requested.';
+      } else if (action === 'chime') {
+        await this.home.callWS({
+          type: 'studio_panel_lab/chime', echo_show: target, kind, enabled: enabled !== 'true',
+        });
       } else if (action === 'recovery') {
         const state = this.home.states[target]?.state;
         if (!['on', 'off'].includes(state)) throw new Error('Recovery automation is unavailable.');
@@ -270,6 +274,13 @@ class StudioPanelLabManager extends HTMLElement {
       const automation = this.recovery[echo];
       const recovery = automation?.startsWith(recoveryPrefix) ? states[automation]?.state : undefined;
       const page = state.attributes.page;
+      const chimes = state.attributes.chimes;
+      const chimeButton = (kind, label) => {
+        if (!chimes) return '';
+        const enabled = chimes[kind] !== false;
+        return `<button class="secondary" data-action="chime" data-kind="${kind}" data-target="${escapeHtml(echo)}"
+          data-enabled="${enabled}" aria-pressed="${enabled}"${disabled}>${label} ${enabled ? 'on' : 'off'}</button>`;
+      };
       const status = state.state === 'foreground' ? 'On screen' : state.state;
       return `<section>
         <h2>${escapeHtml(states[echo]?.attributes.friendly_name || echo)}</h2>
@@ -280,6 +291,8 @@ class StudioPanelLabManager extends HTMLElement {
           </select>
           <button class="secondary" data-action="layout" data-target="${escapeHtml(echo)}"${disabled}>Edit layout</button>
           <button data-action="page" data-target="${escapeHtml(echo)}"${disabled}>Show page</button>
+          ${chimeButton('music', 'Music chime')}
+          ${chimeButton('smart_home', 'Smart-home chime')}
           ${['on','off'].includes(recovery) ? `<button class="secondary" data-action="recovery" data-target="${escapeHtml(automation)}"${disabled}>Recovery ${recovery}</button>` : ''}
         </div>
       </section>`;

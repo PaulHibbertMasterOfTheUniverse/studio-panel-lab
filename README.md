@@ -91,7 +91,7 @@ The stock bridge only exposes explicitly configured controls and media entities.
 
 The skill can turn selected dashboard lights and switches on or off. For lights it can also set brightness. In **Edit layout**, choose a device and give it a unique spoken label, such as **Studio lights**. On that Echo, say **Alexa, turn on the studio lights**, **Alexa, set the studio lights to 40 percent**, or **Alexa, turn off the studio lights**. Each Echo uses its own saved layout. The dashboard stays open, and the integration uses the same permissions as its on-screen controls.
 
-Successful light and switch commands play a short drumroll chime. Turn it off in **Settings → Devices & services → Integrations → Studio Panel Lab → Configure**. The setting applies to device voice commands. The music handoff keeps its existing chime.
+Successful light and switch commands play a short drumroll chime. Under **Studio Panel Lab → Displays**, use **Music chime** and **Smart-home chime** beside each registered Echo to control its acknowledgements independently.
 
 ### Enable voice music
 

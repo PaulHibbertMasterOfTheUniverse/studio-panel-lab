@@ -223,6 +223,14 @@ class CameraRendition:
                 raise web.HTTPNotFound() from exc
 
 
+def display_chimes(runtime, echo):
+    saved = runtime.get("chimes", {}).get(echo, {})
+    return {
+        "music": saved.get("music", True),
+        "smart_home": saved.get("smart_home", runtime.get("legacy_device_chime", True)),
+    }
+
+
 class PanelView(HomeAssistantView):
     """Expose only the named entities and actions used by the panel."""
 
@@ -435,13 +443,15 @@ class PanelView(HomeAssistantView):
             previous = self.hass.states.get(sensor)
             pending = self.requested_page(sensor)
             layout = self.layout(request)
-            entries = self.hass.config_entries.async_entries(DOMAIN)
+            runtime = self.hass.data[DOMAIN]
+            echo = runtime["echo_bindings"].get(request.query.get("device"))
+            chimes = display_chimes(runtime, echo)
             return self.json({
                 "page": pending if pending is not None else previous.attributes.get("page", 0) if previous else 0,
                 "layout": layout,
                 "apply_layout": self.pending_layout(sensor),
                 "playback_targets": self.playback_targets(request, layout),
-                "voice_device_chime": entries[0].options.get("voice_device_chime", True) if entries else True,
+                "voice_device_chime": chimes["smart_home"],
             })
         layout = self.layout(request)
         media_target = self.playback_targets(request, layout)["media"]
@@ -521,7 +531,7 @@ class PanelView(HomeAssistantView):
         ):
             raise web.HTTPBadRequest()
         self.hass.async_create_task(self.relay_music(echo, query))
-        return self.json({"queued": True})
+        return self.json({"queued": True, "chime": display_chimes(self.hass.data[DOMAIN], echo)["music"]})
 
     async def relay_music(self, echo, query):
         # Leave time for the Alexa skill session to close before dispatching.
@@ -578,8 +588,12 @@ class PanelView(HomeAssistantView):
                 attributes["layout_applied_at"] = time.time()
                 self.hass.data[DOMAIN]["layout_requests"].pop(sensor, None)
                 layout_ticket = None
-            self.hass.states.async_set(sensor, data["visibility"], attributes)
             fingerprint = attributes["device_fingerprint"]
+            runtime = self.hass.data[DOMAIN]
+            echo = runtime["echo_bindings"].get(fingerprint)
+            if echo:
+                attributes["chimes"] = display_chimes(runtime, echo)
+            self.hass.states.async_set(sensor, data["visibility"], attributes)
             if fingerprint and not self.hass.data[DOMAIN]["display_bindings"]:
                 discovery_sensor = f"{DISPLAY}_{fingerprint}"
                 self.hass.states.async_set(discovery_sensor, data["visibility"], attributes)
@@ -781,8 +795,39 @@ async def async_setup(hass, config):
     layout_lock = asyncio.Lock()
     websocket_api.async_register_command(hass, manage_layout)
     hass.http.register_view(PanelView(hass, ("Bearer " + token).encode(), photo_key, settings))
-    if not hass.config_entries.async_entries(DOMAIN):
-        hass.async_create_task(hass.config_entries.flow.async_init(DOMAIN, context={"source": "import"}))
+    chime_store = Store(hass, 1, f"{DOMAIN}.chimes")
+    saved_chimes = await chime_store.async_load()
+    chimes = saved_chimes if isinstance(saved_chimes, dict) else {}
+    runtime["chimes"] = chimes
+    entries = hass.config_entries.async_entries(DOMAIN)
+    runtime["legacy_device_chime"] = entries[0].options.get("voice_device_chime", True) if entries else True
+    chime_lock = asyncio.Lock()
+
+    @websocket_api.websocket_command({
+        vol.Required("type"): f"{DOMAIN}/chime",
+        vol.Required("echo_show"): cv.entity_id,
+        vol.Required("kind"): vol.In(("music", "smart_home")),
+        vol.Required("enabled"): bool,
+    })
+    @websocket_api.async_response
+    async def set_chime(hass, connection, message):
+        if not connection.user.is_admin:
+            connection.send_error(message["id"], "unauthorized", "Administrator access required")
+            return
+        echo = message["echo_show"]
+        sensor = sensors.get(echo)
+        if not sensor:
+            connection.send_error(message["id"], "invalid_echo", "Register this Echo Show first")
+            return
+        async with chime_lock:
+            value = {**display_chimes(runtime, echo), message["kind"]: message["enabled"]}
+            await chime_store.async_save({**chimes, echo: value})
+            chimes[echo] = value
+            if panel := hass.states.get(sensor):
+                hass.states.async_set(sensor, panel.state, {**panel.attributes, "chimes": value})
+        connection.send_result(message["id"], value)
+
+    websocket_api.async_register_command(hass, set_chime)
     register_lock = asyncio.Lock()
 
     async def register_display(call):
