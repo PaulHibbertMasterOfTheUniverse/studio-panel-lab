@@ -870,6 +870,67 @@ function openYouTube() {
   }] } };
 }
 
+
+const panelDeviceActions = new Map([
+  ['TurnPanelDeviceOnIntent', 'turn_on'],
+  ['TurnPanelDeviceOffIntent', 'turn_off'],
+  ['SetPanelBrightnessIntent', 'brightness']
+]);
+const panelDeviceName = value => value.normalize('NFKC').toLowerCase()
+  .replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/^the /, '');
+
+function panelBrightness(value) {
+  if (/^\d{1,3}$/.test(value)) return Number(value);
+  if (value === 'one hundred' || value === 'a hundred') return 100;
+  const units = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven',
+    'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen',
+    'sixteen', 'seventeen', 'eighteen', 'nineteen'];
+  const tens = ['twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
+  if (units.includes(value)) return units.indexOf(value);
+  const [ten, unit, extra] = value.replace(/-/g, ' ').split(/\s+/);
+  if (extra || !tens.includes(ten) || (unit && !units.slice(1, 10).includes(unit))) return NaN;
+  return (tens.indexOf(ten) + 2) * 10 + (unit ? units.indexOf(unit) : 0);
+}
+
+async function controlPanelDevice(intent, deviceQuery) {
+  const action = panelDeviceActions.get(intent.name);
+  const query = intent.slots?.DeviceQuery?.value;
+  if (typeof query !== 'string' || query.length > 160 || !query.trim()) {
+    return 'Tell me the dashboard device you want to control.';
+  }
+  let name = query.trim();
+  let brightness;
+  if (action === 'brightness') {
+    const match = /^(.+?)\s+to\s+([a-z0-9 -]+?)(?:\s*(?:percent|per cent|%))?$/i.exec(name);
+    brightness = match ? panelBrightness(match[2].trim().toLowerCase()) : NaN;
+    if (!Number.isInteger(brightness) || brightness < 0 || brightness > 100) {
+      return 'Say the light name and a brightness from zero to one hundred percent.';
+    }
+    name = match[1].replace(/^(?:the )?brightness of /i, '').replace(/ brightness$/i, '');
+  }
+  const target = panelDeviceName(name);
+  const display = await ha('/api/display/lab' + deviceQuery);
+  const controls = Array.isArray(display?.layout?.controls) ? display.layout.controls : [];
+  const matches = new Set(controls.filter(slot =>
+    typeof slot?.entity_id === 'string' && /^(light|switch)\.[a-z0-9_]+$/.test(slot.entity_id) &&
+    target && [slot.label, slot.entity_id.split('.')[1]].some(
+      label => typeof label === 'string' && target === panelDeviceName(label)
+    )
+  ).map(slot => slot.entity_id));
+  if (matches.size !== 1) {
+    return matches.size ? 'More than one dashboard device has that name.' :
+      'I could not find that device on this dashboard. Try saying its dashboard label.';
+  }
+  const [entityId] = matches;
+  const domain = entityId.split('.')[0];
+  if (action === 'brightness' && domain !== 'light') return 'That dashboard device does not support brightness.';
+  const serviceName = action === 'brightness' ? (brightness === 0 ? 'turn_off' : 'turn_on') : action;
+  const data = { entity_id: entityId };
+  if (action === 'brightness' && brightness > 0) data.brightness_pct = brightness;
+  await service(domain, serviceName, data, deviceQuery);
+  return '';
+}
+
 exports.handler=async envelope=>{
   const request=envelope.request||{};
   if(request.type==='SessionEndedRequest')return {version:'1.0',response:{}};
@@ -895,6 +956,28 @@ exports.handler=async envelope=>{
   const interfaces=envelope.context.System.device.supportedInterfaces;
   state.deviceQuery=displayEndpoint.includes('?')?displayEndpoint.slice(displayEndpoint.indexOf('?')):'';
   state.nativeVideo=Object.prototype.hasOwnProperty.call(interfaces,'VideoApp');
+  if (panelDeviceActions.has(intentName)) {
+    let message = 'Register this Echo and select its dashboard devices in Home Assistant.';
+    if (!demo && config.bridge && state.deviceQuery) {
+      try {
+        message = await controlPanelDevice(request.intent, state.deviceQuery);
+      } catch (error) {
+        console.warn('Studio Panel Lab device voice control failed:', error.status || error.name);
+        message = 'Unable to change that dashboard device.';
+      }
+    }
+    return {
+      version: '1.0',
+      sessionAttributes: { panel: state },
+      response: {
+        directives: [{
+          type: 'Alexa.Presentation.APL.RenderDocument', token: 'studio-panel-lab',
+          document: view(state, demo, envelope.context.Viewport), datasources: {}
+        }],
+        ...(message ? { outputSpeech: { type: 'PlainText', text: message } } : {})
+      }
+    };
+  }
   if (['PlayPanelMusicIntent', 'StopPanelMusicIntent', 'AMAZON.StopIntent', 'SetPanelTimerIntent'].includes(intentName)) {
     const panel = feedback => ({
       version: '1.0',
