@@ -85,6 +85,45 @@
             "start a {Duration} timer",
             "set a timer"
           ]
+        },
+        {
+          "name": "TurnPanelDeviceOnIntent",
+          "slots": [
+            {
+              "name": "DeviceQuery",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "turn on {DeviceQuery}",
+            "switch on {DeviceQuery}"
+          ]
+        },
+        {
+          "name": "TurnPanelDeviceOffIntent",
+          "slots": [
+            {
+              "name": "DeviceQuery",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "turn off {DeviceQuery}",
+            "switch off {DeviceQuery}"
+          ]
+        },
+        {
+          "name": "SetPanelBrightnessIntent",
+          "slots": [
+            {
+              "name": "DeviceQuery",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "set {DeviceQuery}",
+            "adjust brightness for {DeviceQuery}"
+          ]
         }
       ],
       "types": []
