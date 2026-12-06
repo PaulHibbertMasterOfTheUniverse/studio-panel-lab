@@ -134,6 +134,19 @@ class StudioPanelLabManager extends HTMLElement {
       if (step.entity_id && !entities.some(([id]) => id === step.entity_id)) {
         entity.add(option(step.entity_id, step.entity_id + ' (unavailable)'));
       }
+      const filter = document.createElement('input');
+      filter.placeholder = 'Search entities';
+      filter.setAttribute('aria-label', 'Search entities');
+      row.prepend(filter);
+      filter.oninput = () => {
+        const selected = entity.value;
+        const query = filter.value.trim().toLowerCase();
+        const options = entities.filter(([id, state]) => id === selected ||
+          id.includes(query) || (state.attributes.friendly_name || '').toLowerCase().includes(query));
+        entity.replaceChildren(option('', 'Choose a device, scene or script'),
+          ...options.map(([id, state]) => option(id, state.attributes.friendly_name ? `${state.attributes.friendly_name} (${id})` : id)));
+        entity.value = selected;
+      };
       entity.value = step.entity_id || '';
       const showLevel = () => {
         level.hidden = !['brightness', 'set_cover_position'].includes(action.value);
@@ -196,7 +209,7 @@ class StudioPanelLabManager extends HTMLElement {
         status.textContent = 'Enter a trigger phrase and add at least one action.';
         return;
       }
-      const actionSteps = Array.from(steps.children, ({children: [entity, action, level]}) => ({
+      const actionSteps = Array.from(steps.children, ({children: [, entity, action, level]}) => ({
         entity_id: entity.value, action: action.value, ...(level.hidden ? {} : {level: Number(level.value)}),
       }));
       void update({
