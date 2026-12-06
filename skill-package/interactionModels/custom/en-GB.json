@@ -208,6 +208,34 @@
           "samples": [
             "run routine {RoutinePhrase}"
           ]
+        },
+        {
+          "name": "ChillOutShortcutIntent",
+          "slots": [],
+          "samples": [
+            "chill out mode"
+          ]
+        },
+        {
+          "name": "SickModeShortcutIntent",
+          "slots": [],
+          "samples": [
+            "sick mode"
+          ]
+        },
+        {
+          "name": "StudioModeShortcutIntent",
+          "slots": [],
+          "samples": [
+            "studio mode"
+          ]
+        },
+        {
+          "name": "RedAlertShortcutIntent",
+          "slots": [],
+          "samples": [
+            "red alert"
+          ]
         }
       ],
       "types": []
