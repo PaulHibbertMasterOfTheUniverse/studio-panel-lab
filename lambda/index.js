@@ -619,6 +619,25 @@ function setLayoutControlState(state,lights){
     ? bounded(result?.attributes?.current_position??(result?.state==='open'?100:0))
     : result?.state==='on'?bounded((result.attributes?.brightness??255)*100/255):0);
 }
+async function refreshRoutineLevels(state) {
+  const slots = roomSlots(state);
+  const updates = await Promise.all(slots.map(slot =>
+    slotLookup(slot.entity_id, state).catch(() => null)));
+  const previous = state.levels.slice();
+  const commands = [];
+  const levels = updates.map((result, index) => {
+    if (!result || !['on', 'off'].includes(result.state) ||
+        !slots[index]?.entity_id?.startsWith('light.')) return previous[index];
+    const level = result.state === 'on' ? bounded((result.attributes?.brightness ?? 255) * 100 / 255) : 0;
+    if (level !== previous[index]) {
+      commands.push(setValue('brightness-' + index, 'brightness', level),
+        setValue('paletteBrightness-' + index, 'brightness', level));
+    }
+    return level;
+  });
+  state.levels = levels;
+  return commands;
+}
 async function refreshLayoutControls(state){
   const [states,cameraInfo]=await Promise.all([
     Promise.all(roomSlots(state).map(slot=>slotLookup(slot.entity_id,state))),
@@ -893,6 +912,13 @@ function panelBrightness(value) {
   return (tens.indexOf(ten) + 2) * 10 + (unit ? units.indexOf(unit) : 0);
 }
 
+const studioRoutineShortcuts = new Map(Object.entries({
+  "ChillOutShortcutIntent": "chill out mode",
+  "SickModeShortcutIntent": "sick mode",
+  "StudioModeShortcutIntent": "studio mode",
+  "RedAlertShortcutIntent": "red alert"
+}));
+
 const alexaSmartHomeActions = new Map([
   ['OpenPanelDeviceIntent', 'open'], ['ClosePanelDeviceIntent', 'close'],
   ['TurnPanelDeviceOnIntent', 'turn on'], ['TurnPanelDeviceOffIntent', 'turn off'],
@@ -979,19 +1005,27 @@ exports.handler=async envelope=>{
   const routineQuery = intentName === 'RunPanelRoutineIntent'
     ? /^routine\s+(.+)$/i.exec(request.intent.slots?.DeviceQuery?.value?.trim() || '')?.[1]
     : undefined;
-  if (intentName === 'RunStudioRoutineIntent' || routineQuery) {
-    const phrase = routineQuery || request.intent.slots?.RoutinePhrase?.value?.trim();
+  const shortcut = studioRoutineShortcuts.get(intentName);
+  if (intentName === 'RunStudioRoutineIntent' || routineQuery || shortcut) {
+    const phrase = shortcut || routineQuery || request.intent.slots?.RoutinePhrase?.value?.trim();
     if (!phrase) return speech('Say run routine followed by its name.');
     if (demo || !config.bridge || !state.deviceQuery) {
       return speech('Register this Echo in Studio Panel Lab first.');
     }
     try {
       const result = await ha('/api/voice/routine' + state.deviceQuery, { phrase });
+      state.routineLevelsUntil = Date.now() + 15000;
+      await refreshRoutineLevels(state);
       return {
         version: '1.0',
         sessionAttributes: { panel: state },
         response: {
-          shouldEndSession: false,
+          directives: [{
+            type: 'Alexa.Presentation.APL.RenderDocument',
+            token: 'studio-panel-lab',
+            document: view(state, demo, envelope.context.Viewport),
+            datasources: {}
+          }],
           ...(result?.chime !== false ? { outputSpeech: acknowledgementChime } : {})
         }
       };
@@ -1165,6 +1199,9 @@ exports.handler=async envelope=>{
       }
       if(visibility==='foreground'&&page===0)await refreshQuick(state);
       const commands=pageOrder(state).includes(0)?[...speakerCommands(state),...quickCommands(state)]:[];
+      if (visibility === 'foreground' && Date.now() < (state.routineLevelsUntil || 0)) {
+        commands.push(...await refreshRoutineLevels(state));
+      }
       if(visibility==='foreground' && [0,1,2].includes(display?.requested_page) && pageOrder(state).includes(display.requested_page) && (display.requested_page!==page || state.page===4)){
         commands.push(...closeSpotify(),setPage(pageOrder(state).indexOf(display.requested_page),'studioPages','absolute'));
         if(state.layout&&state.page===4)commands.push(setValue('layoutCamera','display','none'));
