@@ -432,6 +432,12 @@ class PanelView(HomeAssistantView):
         except (ClientError, TimeoutError, ValueError) as exc:
             raise web.HTTPBadGateway() from exc
 
+    def quick_lock_permissions(self, slot):
+        if "lock_permissions" in slot:
+            return slot["lock_permissions"]
+        enabled = slot["entity_id"] in self.quick_locks
+        return {"lock": enabled and self.allow_lock, "unlock": enabled and self.allow_unlock}
+
     def quick_status(self, layout):
         result = {}
         for slot in (layout or {}).get("quick_actions", []):
@@ -441,18 +447,18 @@ class PanelView(HomeAssistantView):
             state = self.hass.states.get(entity_id)
             result[entity_id] = {
                 "state": state.state if state else "unavailable",
-                "lock": self.allow_lock and entity_id in self.quick_locks,
-                "unlock": self.allow_unlock and entity_id in self.quick_locks,
+                **self.quick_lock_permissions(slot),
             }
         return result
 
     async def run_quick_action(self, layout, entity_id, action):
-        if not any(slot["entity_id"] == entity_id for slot in (layout or {}).get("quick_actions", [])):
+        slot = next((slot for slot in (layout or {}).get("quick_actions", [])
+                     if slot["entity_id"] == entity_id), None)
+        if slot is None:
             raise web.HTTPForbidden()
         domain = entity_id.split(".", 1)[0]
         if domain == "lock":
-            permission = {"lock": self.allow_lock, "unlock": self.allow_unlock}
-            if entity_id not in self.quick_locks or not permission.get(action, False):
+            if action not in {"lock", "unlock"} or not self.quick_lock_permissions(slot).get(action, False):
                 raise web.HTTPForbidden()
             state = self.hass.states.get(entity_id)
             if not state or state.state not in {"locked", "unlocked"}:
@@ -878,7 +884,13 @@ async def async_setup(hass, config):
         vol.Optional("layout"): vol.Schema({
             vol.Required("controls"): [slot_schema],
             vol.Required("scripts"): [slot_schema],
-            vol.Optional("quick_actions"): [slot_schema],
+            vol.Optional("quick_actions"): [{
+                **slot_schema,
+                vol.Optional("lock_permissions"): {
+                    vol.Required("lock"): bool,
+                    vol.Required("unlock"): bool,
+                },
+            }],
             vol.Required("camera"): vol.Any(None, cv.entity_id),
             vol.Optional("camera_rotation", default="auto"): vol.In(ROTATIONS),
             vol.Optional("spotify_player"): vol.Any(None, cv.entity_id),
@@ -909,6 +921,7 @@ async def async_setup(hass, config):
                 or not all(item["entity_id"].startswith("script.") for item in scripts)
                 or camera and (not settings.get("allow_camera_snapshot") or not camera.startswith("camera."))
                 or not all(item["entity_id"].split(".", 1)[0] in QUICK_DOMAINS for item in quick)
+                or any("lock_permissions" in item and not item["entity_id"].startswith("lock.") for item in quick)
                 or len({item["entity_id"] for item in quick}) != len(quick)
                 or any(not item["label"].strip() or len(item["label"]) > 40 for item in controls + scripts + quick)
                 or any(hass.states.get(item["entity_id"]) is None for item in controls + scripts + quick)
@@ -939,11 +952,17 @@ async def async_setup(hass, config):
         current = layouts.get(sensor)
         if current is None:
             current = {"controls": [], "scripts": [], "camera": None, "pages": list(PAGE_SLOTS)}
-        connection.send_result(message["id"], current)
+        quick = [
+            {**slot, "lock_permissions": panel_view.quick_lock_permissions(slot)}
+            if slot["entity_id"].startswith("lock.") else slot
+            for slot in current.get("quick_actions", [])
+        ]
+        connection.send_result(message["id"], {**current, "quick_actions": quick})
 
     layout_lock = asyncio.Lock()
     websocket_api.async_register_command(hass, manage_layout)
-    hass.http.register_view(PanelView(hass, ("Bearer " + token).encode(), photo_key, settings))
+    panel_view = PanelView(hass, ("Bearer " + token).encode(), photo_key, settings)
+    hass.http.register_view(panel_view)
     chime_store = Store(hass, 1, f"{DOMAIN}.chimes")
     saved_chimes = await chime_store.async_load()
     chimes = saved_chimes if isinstance(saved_chimes, dict) else {}
