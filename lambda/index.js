@@ -619,20 +619,18 @@ function setLayoutControlState(state,lights){
     ? bounded(result?.attributes?.current_position??(result?.state==='open'?100:0))
     : result?.state==='on'?bounded((result.attributes?.brightness??255)*100/255):0);
 }
-async function refreshRoutineLevels(state) {
+async function refreshLightMeters(state) {
   const slots = roomSlots(state);
   const updates = await Promise.all(slots.map(slot =>
-    slotLookup(slot.entity_id, state).catch(() => null)));
+    slotLookup(slot?.entity_id, state)));
   const previous = state.levels.slice();
   const commands = [];
   const levels = updates.map((result, index) => {
     if (!result || !['on', 'off'].includes(result.state) ||
         !slots[index]?.entity_id?.startsWith('light.')) return previous[index];
     const level = result.state === 'on' ? bounded((result.attributes?.brightness ?? 255) * 100 / 255) : 0;
-    if (level !== previous[index]) {
-      commands.push(setValue('brightness-' + index, 'brightness', level),
-        setValue('paletteBrightness-' + index, 'brightness', level));
-    }
+    commands.push(setValue('brightness-' + index, 'brightness', level),
+      setValue('paletteBrightness-' + index, 'brightness', level));
     return level;
   });
   state.levels = levels;
@@ -1014,8 +1012,7 @@ exports.handler=async envelope=>{
     }
     try {
       const result = await ha('/api/voice/routine' + state.deviceQuery, { phrase });
-      state.routineLevelsUntil = Date.now() + 15000;
-      await refreshRoutineLevels(state);
+      await refreshLightMeters(state);
       return {
         version: '1.0',
         sessionAttributes: { panel: state },
@@ -1199,8 +1196,8 @@ exports.handler=async envelope=>{
       }
       if(visibility==='foreground'&&page===0)await refreshQuick(state);
       const commands=pageOrder(state).includes(0)?[...speakerCommands(state),...quickCommands(state)]:[];
-      if (visibility === 'foreground' && Date.now() < (state.routineLevelsUntil || 0)) {
-        commands.push(...await refreshRoutineLevels(state));
+      if (visibility === 'foreground' && page === 0 && Array.isArray(state.levels)) {
+        commands.push(...await refreshLightMeters(state));
       }
       if(visibility==='foreground' && [0,1,2].includes(display?.requested_page) && pageOrder(state).includes(display.requested_page) && (display.requested_page!==page || state.page===4)){
         commands.push(...closeSpotify(),setPage(pageOrder(state).indexOf(display.requested_page),'studioPages','absolute'));
