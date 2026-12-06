@@ -155,7 +155,7 @@ class CameraRendition:
                         source = "http://127.0.0.1:8123" + path
                         input_flags = ("-live_start_index", "-1")
                     else:
-                        input_flags = ("-rtsp_transport", "tcp") if scheme in {"rtsp", "rtsps"} else ()
+                        input_flags = ("-rtsp_transport", "tcp", "-timeout", "10000000") if scheme in {"rtsp", "rtsps"} else ("-rw_timeout", "10000000")
                 except (HomeAssistantError, web.HTTPException, ValueError) as exc:
                     self.phase = "Home Assistant camera source unavailable"
                     raise web.HTTPBadGateway() from exc
@@ -164,7 +164,7 @@ class CameraRendition:
                 try:
                     self.process = await asyncio.create_subprocess_exec(
                         "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error",
-                        "-rw_timeout", "10000000", *input_flags,
+                        *(input_flags if self.direct_input else ("-rw_timeout", "10000000", *input_flags)),
                         *(("-noautorotate",) if self.rotation != "auto" else ()),
                         "-i", source,
                         "-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono",
