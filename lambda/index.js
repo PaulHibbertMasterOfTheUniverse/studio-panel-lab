@@ -367,7 +367,7 @@ function room(state, demo, gap) {
       }),{width:'100%',height:'10%'})]:[]),
       ...(!state.layout||state.layout.camera?[{type:'TouchWrapper',height:'25%',width:'100%',spacing:4,onPress:[!demo && (config.bridge || web(config.camera)) ? send('cameraPlay') : setPage(4)],
         accessibilityLabel:'Open camera',item:frame(container([
-          ...(!demo&&state.cameraUrl?[{type:'Video',id:'x16Preview',source:[{url:state.cameraUrl}],
+          ...(!demo&&state.cameraUrl&&!(state.layout&&state.page===4)?[{type:'Video',id:'x16Preview',source:[{url:state.cameraUrl}],
             position:'absolute',left:0,top:0,width:'100%',height:'100%',
             autoplay:[0,3].includes(state.page)&&!state.cameraPlay,audioTrack:'none',scale:'best-fit',
             onPlay:[setValue('x16PreviewPoster','display','none')],
@@ -541,7 +541,7 @@ function view(state,demo,viewport) {
     onPageChanged:[
       ...(!state.paused&&order.includes(2)?[{...photoAuto,when:pageMatch(2)}]:[]),
       ...(order.includes(3)?[{type:'Sequential',sequencer:'spotifyOpen',when:pageMatch(3),commands:showSpotify()}]:[]),
-      ...(!demo&&state.cameraUrl&&order.includes(0)?[
+      ...(!demo&&state.cameraUrl&&order.includes(0)&&!(state.layout&&start===4)?[
         {type:'Sequential',sequencer:'cameraPreviewReturn',when:pageMatch(0),commands:[
           setValue('x16PreviewPoster','display','normal'),send('cameraPreviewReturn')]},
         {type:'ControlMedia',componentId:'x16Preview',command:'pause',sequencer:'cameraPreviewPause',when:apl('event.source.value != '+pageIndex(0))}
@@ -1152,7 +1152,7 @@ exports.handler=async envelope=>{
   if(args[0]==='cameraPreviewReturn'&&request.type==='Alexa.Presentation.APL.UserEvent'&&request.token==='studio-panel-lab'&&!demo){
     const live=await getCamera(state).catch(()=>null);
     if(live?.video)state.cameraUrl=live.video;
-    const commands=state.cameraUrl?[{type:'PlayMedia',componentId:'x16Preview',audioTrack:'none',source:[{url:state.cameraUrl}]}]:[];
+    const commands=state.cameraUrl&&!(state.layout&&state.page===4)?[{type:'PlayMedia',componentId:'x16Preview',audioTrack:'none',source:[{url:state.cameraUrl}]}]:[];
     return {version:'1.0',sessionAttributes:{panel:state},response:{directives:commands.length?[
       {type:'Alexa.Presentation.APL.ExecuteCommands',token:request.token,commands}]:[]}};
   }
@@ -1213,7 +1213,7 @@ exports.handler=async envelope=>{
       }
       if(visibility==='foreground' && [0,1,2].includes(display?.requested_page) && pageOrder(state).includes(display.requested_page) && (display.requested_page!==page || state.page===4)){
         commands.push(...closeSpotify(),setPage(pageOrder(state).indexOf(display.requested_page),'studioPages','absolute'));
-        if(state.layout&&state.page===4)commands.push(setValue('layoutCamera','display','none'));
+        if(state.layout&&state.page===4){           state.cameraPlay=false;           state.page=display.requested_page;           return {version:'1.0',sessionAttributes:{panel:state},response:{directives:[{             type:'Alexa.Presentation.APL.RenderDocument',token:request.token,             document:view(state,false,envelope.context.Viewport),datasources:{}           }]}};         }
         state.cameraPlay=false;
         state.page=display.requested_page;
       }
