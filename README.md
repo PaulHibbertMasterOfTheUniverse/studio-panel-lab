@@ -113,6 +113,10 @@ In the Home Assistant manager, select **Routines → Manage routines**. Enter a 
 
 On a registered Echo with the dashboard open, say **“Alexa, run routine Chill Out Mode”**, substituting your saved phrase. Update the integration, manager, skill code and English UK interaction model together. Rebuild the model and deploy the skill code once. Subsequent edits in the manager take effect without a rebuild.
 
+The phrases **“chill out mode,” “sick mode,” “studio mode,”** and **“red alert”** also work without “run routine” when you save routines with those names. Set the actions in your own manager. Other names work with “run routine” followed by the saved phrase.
+
+On a successful Home Assistant routine, the skill refreshes the current dashboard without asking Alexa to listen for a follow-up. Native Alexa handoffs still use their existing command and recovery flow.
+
 ### Enable Alexa smart-home voice handoff
 
 Update the Home Assistant integration, the skill code and the en-GB interaction model. Rebuild the model and deploy the code in the Alexa developer console. Register the Echo in the Studio Panel Lab manager. Add `allow_voice_smart_home: true` to the existing `studio_panel_lab:` configuration, then check the configuration and restart Home Assistant. Leave this option off if you do not want the skill to send smart-home commands to Alexa.
