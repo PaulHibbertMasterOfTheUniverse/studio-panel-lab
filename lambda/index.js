@@ -371,7 +371,8 @@ function room(state, demo, gap) {
             position:'absolute',left:0,top:0,width:'100%',height:'100%',
             autoplay:[0,3].includes(state.page)&&!state.cameraPlay,audioTrack:'none',scale:'best-fit',
             onPlay:[setValue('x16PreviewPoster','display','none')],
-            onTrackFail:[setValue('x16PreviewPoster','display','normal')]}]:[]),
+            onTrackFail:[setValue('x16PreviewPoster','display','normal'),
+              {...send('cameraPreviewReturn'),delay:5000,sequencer:'cameraPreviewRetry'}]}]:[]),
           container([camera?picture(camera):center('Camera')],{id:'x16PreviewPoster',
             position:'absolute',left:0,top:0,width:'100%',height:'100%'})
         ],{width:'100%',height:'100%'}),c.card,{width:'100%',height:'100%'})}]:[]),
@@ -1195,6 +1196,17 @@ exports.handler=async envelope=>{
         }
       }
       if(visibility==='foreground'&&page===0)await refreshQuick(state);
+      if (visibility === 'foreground' && page === 0 && !state.cameraUrl && state.layout?.camera) {
+        const live = await getCamera(state).catch(() => null);
+        if (live?.video) {
+          state.cameraUrl = live.video;
+          state.cameraPoster = live.poster;
+          return {version:'1.0',sessionAttributes:{panel:state},response:{directives:[{
+            type:'Alexa.Presentation.APL.RenderDocument',token:request.token,
+            document:view(state,false,envelope.context.Viewport),datasources:{}
+          }]}};
+        }
+      }
       const commands=pageOrder(state).includes(0)?[...speakerCommands(state),...quickCommands(state)]:[];
       if (visibility === 'foreground' && page === 0 && Array.isArray(state.levels)) {
         commands.push(...await refreshLightMeters(state));
