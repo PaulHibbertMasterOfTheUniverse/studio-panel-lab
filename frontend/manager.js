@@ -295,6 +295,11 @@ class StudioPanelLabManager extends HTMLElement {
         return `<div class="row" data-slot="${key}">
           ${picker(domains,slot.entity_id,'Unused slot',`${key} slot ${i + 1}`)}
           <input type="text" aria-label="Slot label" maxlength="40" value="${escapeHtml(slot.label || '')}" placeholder="Name on Echo">
+          ${key === 'quick_actions' ? `<fieldset data-lock-permissions${slot.entity_id?.startsWith('lock.') ? '' : ' hidden'}>
+            <legend>Allow this Echo to</legend>
+            <label><input type="checkbox" data-lock-action="lock"${slot.lock_permissions?.lock ? ' checked' : ''}> Lock</label>
+            <label><input type="checkbox" data-lock-action="unlock"${slot.lock_permissions?.unlock ? ' checked' : ''}> Unlock</label>
+          </fieldset>` : ''}
         </div>`;
       }).join('');
       const order = [...layout.pages, ...[1,2,3].filter(page=>!layout.pages.includes(page))];
@@ -302,7 +307,7 @@ class StudioPanelLabManager extends HTMLElement {
         ${config.inherited ? '<p>This display uses the shared layout. Saving here gives it its own layout.</p>' : ''}
         <h2>Room controls</h2>${slots('controls',['light','cover','switch'])}
         <h2>Quick buttons</h2>
-        <p>Choose up to three actions above the camera. A lock uses the existing bridge lock and unlock permissions.</p>
+        <p>Choose up to three actions above the camera. Choose Lock or Unlock permissions for each lock, then save the layout.</p>
         ${slots('quick_actions',['lock','script','scene','input_button'],3)}
         <h2>Playback and volume</h2>
         <label>Spotify playback</label>
@@ -343,6 +348,11 @@ class StudioPanelLabManager extends HTMLElement {
             option.title = id;
             option.setAttribute('aria-pressed', String(id === selected.value));
             option.onclick = () => {
+              const permissions = menu.closest('[data-slot]')?.querySelector('[data-lock-permissions]');
+              if (permissions && selected.value !== id) {
+                permissions.hidden = !id.startsWith('lock.');
+                for (const checkbox of permissions.querySelectorAll('input')) checkbox.checked = false;
+              }
               selected.value = id;
               menu.querySelector('summary').textContent = label;
               menu.open = false;
@@ -385,7 +395,14 @@ class StudioPanelLabManager extends HTMLElement {
           const id = row.querySelector('input[type=hidden]').value;
           if (!id) return [];
           const label = row.querySelector('input[type=text]').value.trim() || states[id]?.attributes.friendly_name || id;
-          return [{entity_id:id,label:label.slice(0,40)}];
+          const slot = {entity_id:id,label:label.slice(0,40)};
+          if (key === 'quick_actions' && id.startsWith('lock.')) {
+            slot.lock_permissions = {
+              lock: row.querySelector('[data-lock-action=lock]').checked,
+              unlock: row.querySelector('[data-lock-action=unlock]').checked,
+            };
+          }
+          return [slot];
         });
         const selectedPages = [...fields.querySelectorAll('[data-page]')].filter(row=>row.querySelector('input').checked)
           .map(row=>Number(row.dataset.page));
