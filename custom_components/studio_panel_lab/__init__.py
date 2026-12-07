@@ -71,7 +71,8 @@ MEDIA_ACTIONS = ("volume_set", "media_play_pause", "media_next_track", "media_pr
 SPOTIFY_ACTIONS = (
     "get_playlist_favorites", "search_all", "get_player_playback_state",
     "player_media_play_tracks", "player_media_play_context", "player_transfer_playback",
-    "player_media_pause", "get_player_recent_tracks", "get_playlist", "get_track",
+    "player_media_pause", "player_media_resume", "player_media_skip_next", "player_media_skip_previous",
+    "get_player_recent_tracks", "get_playlist", "get_track",
 )
 FIELDS = {
     ("light", "turn_on"): {"brightness_pct", "rgb_color", "color_temp_kelvin"},
@@ -95,10 +96,11 @@ STATE_FIELDS = {
 class CameraRendition:
     """One on-demand MPEG-TS HLS encoder for the Echo Show."""
 
-    def __init__(self, hass, entity_id, rotation="auto"):
+    def __init__(self, hass, entity_id, rotation="auto", dewarp=False):
         self.hass = hass
         self.entity_id = entity_id
         self.rotation = rotation
+        self.dewarp = dewarp
         self.lock = asyncio.Lock()
         self.process = None
         self.encoder_errors = None
@@ -169,7 +171,9 @@ class CameraRendition:
                         "-i", source,
                         "-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono",
                         "-map", "0:v:0", "-map", "1:a:0", "-shortest",
-                        "-vf", ROTATION_FILTERS.get(self.rotation, "") + "fps=20,scale=960:540:force_original_aspect_ratio=decrease:force_divisible_by=2",
+                        "-vf", ROTATION_FILTERS.get(self.rotation, "")
+                        + ("lenscorrection=k1=-0.16:k2=0.02:i=bilinear," if self.dewarp else "")
+                        + "fps=20,scale=960:540:force_original_aspect_ratio=decrease:force_divisible_by=2",
                         "-c:v", "libx264", "-profile:v", "baseline", "-level:v", "3.1",
                         "-pix_fmt", "yuv420p", "-preset", "ultrafast", "-tune", "zerolatency",
                         "-g", "40", "-sc_threshold", "0", "-maxrate", "1400k", "-bufsize", "2800k",
@@ -330,12 +334,12 @@ class PanelView(HomeAssistantView):
         )
         return {"media": layout.get("volume_player") or echo, "spotify": spotify_name}
 
-    def camera_for(self, entity, rotation="auto"):
+    def camera_for(self, entity, rotation="auto", dewarp=False):
         if not self.allow_camera_snapshot or not entity:
             return None
-        key = (entity, rotation)
+        key = (entity, rotation, dewarp)
         if key not in self.cameras:
-            self.cameras[key] = CameraRendition(self.hass, entity, rotation)
+            self.cameras[key] = CameraRendition(self.hass, entity, rotation, dewarp)
         return self.cameras[key]
 
     def authenticate(self, request):
@@ -351,6 +355,39 @@ class PanelView(HomeAssistantView):
         query = urlencode({"expires": expires, "sig": self.media_signature(scope, expires)})
         return f"{BASE_PATH}/media/{scope}?{query}"
 
+    def spotify_cover(self):
+        state = self.hass.states.get(self.spotify_entity) if self.spotify_entity else None
+        picture = state.attributes.get("entity_picture") if state else None
+        if not isinstance(picture, str) or not picture:
+            return None, None
+        path = urlsplit(picture)
+        if path.scheme or path.netloc or path.path != f"/api/media_player_proxy/{self.spotify_entity}":
+            return None, None
+        if not re.fullmatch(r"token=[a-f0-9]+(?:&cache=[a-f0-9]+)?", path.query):
+            return None, None
+        fingerprint = hmac.digest(self.key, picture.encode(), "sha256").hex()[:24]
+        return f"spotify-cover-{fingerprint}", picture
+
+    async def spotify_cover_response(self, scope, headers):
+        current_scope, picture = self.spotify_cover()
+        if scope != current_scope:
+            raise web.HTTPNotFound()
+        try:
+            async with async_get_clientsession(self.hass).get(
+                "http://127.0.0.1:8123" + picture,
+                timeout=ClientTimeout(total=4), allow_redirects=False,
+            ) as upstream:
+                if upstream.status != 200 or upstream.content_type not in {"image/jpeg", "image/png", "image/webp"}:
+                    raise web.HTTPBadGateway()
+                content = bytearray()
+                async for chunk in upstream.content.iter_chunked(65536):
+                    content.extend(chunk)
+                    if len(content) > 2 * 1024 * 1024:
+                        raise web.HTTPBadGateway()
+                return web.Response(body=bytes(content), content_type=upstream.content_type, headers=headers)
+        except (ClientError, TimeoutError) as exc:
+            raise web.HTTPBadGateway() from exc
+
     async def media(self, request, scope):
         expires = request.query.get("expires", "")
         signature = request.query.get("sig", "")
@@ -362,20 +399,27 @@ class PanelView(HomeAssistantView):
         ):
             raise web.HTTPUnauthorized()
         headers = {"Cache-Control": "private, no-store"}
+        if scope.startswith("spotify-cover-"):
+            return await self.spotify_cover_response(scope, headers)
         camera_entity = None
         prefix = ""
         rotation = "auto"
-        match = re.fullmatch(r"cam-([a-z0-9_]+)~(?:(auto|0|90|180|270)~)?(x16(?:-live\.m3u8|-[0-9]{9,12}\.ts)?)", scope)
+        dewarp = False
+        match = re.fullmatch(r"cam-([a-z0-9_]+)~(?:(auto|0|90|180|270)~)?(dewarp~)?(x16(?:-live\.m3u8|-[0-9]{9,12}\.ts)?)", scope)
         if match:
             camera_entity = "camera." + match[1]
             rotation = match[2] or "auto"
+            dewarp = bool(match[3])
             if not any(layout.get("camera") == camera_entity and layout.get("camera_rotation", "auto") == rotation
+                       and layout.get("camera_dewarp", False) == dewarp
                        for layout in self.hass.data[DOMAIN]["layouts"].values()):
                 raise web.HTTPNotFound()
             prefix = f"cam-{match[1]}~" + (f"{rotation}~" if match[2] else "")
-            scope = match[3]
+            if dewarp:
+                prefix += "dewarp~"
+            scope = match[4]
         camera_scope = scope == "x16" or scope == "x16-live.m3u8" or re.fullmatch(r"x16-[0-9]{9,12}\.ts", scope)
-        rendition = self.camera_for(camera_entity, rotation) if camera_scope else None
+        rendition = self.camera_for(camera_entity, rotation, dewarp) if camera_scope else None
         if rendition and scope == "x16-live.m3u8":
             playlist = await rendition.playlist()
             lines = [
@@ -488,6 +532,7 @@ class PanelView(HomeAssistantView):
                 "apply_layout": self.pending_layout(sensor),
                 "playback_targets": self.playback_targets(request, layout),
                 "voice_device_chime": chimes["smart_home"],
+                "voice_music_chime": chimes["music"],
             })
         layout = self.layout(request)
         media_target = self.playback_targets(request, layout)["media"]
@@ -507,6 +552,11 @@ class PanelView(HomeAssistantView):
                         attributes["entity_picture"] = picture
                 except ValueError:
                     pass
+            if name == self.spotify_entity and "entity_picture" not in attributes:
+                cover_scope, _ = self.spotify_cover()
+                if cover_scope:
+                    expiry = str((int(time.time()) + 600) // 60 * 60)
+                    attributes["spotify_cover_path"] = self.media_url(cover_scope, expiry)
             return self.json({"state": state.state, "attributes": attributes})
         if action is None and kind == "playback" and name == "now":
             return self.json({"service_response": await self.live_playback()})
@@ -515,11 +565,14 @@ class PanelView(HomeAssistantView):
         if action is None and kind == "camera":
             camera_entity = layout["camera"] if layout else None
             rotation = layout.get("camera_rotation", "auto") if layout else "auto"
-            rendition = self.camera_for(camera_entity, rotation)
+            dewarp = layout.get("camera_dewarp", False) if layout else False
+            rendition = self.camera_for(camera_entity, rotation, dewarp)
             if name == "status" and rendition:
                 return self.json({"phase": rendition.phase, "playlists": rendition.playlists, "segments": rendition.segments})
             if name == "x16":
                 prefix = f"cam-{camera_entity.split('.', 1)[1]}~{rotation}~" if layout and camera_entity else ""
+                if prefix and dewarp:
+                    prefix += "dewarp~"
                 return self.json({
                     "path": self.media_url(prefix + "x16-live.m3u8") if rendition else None,
                     "poster": self.media_url(prefix + "x16") if rendition else None,
@@ -553,7 +606,48 @@ class PanelView(HomeAssistantView):
             data = await request.json()
         except ValueError as exc:
             raise web.HTTPBadRequest() from exc
-        if not isinstance(data, dict) or set(data) != {"query"}:
+        transport_commands = {
+            "next": "next track",
+            "previous": "previous track",
+            "pause": "pause music",
+            "resume": "resume music",
+            "stop": "stop music",
+        }
+        if isinstance(data, dict) and set(data) == {"action"}:
+            action = data["action"]
+            if not isinstance(action, str) or action not in transport_commands:
+                raise web.HTTPBadRequest()
+            chime = display_chimes(self.hass.data[DOMAIN], echo)["music"]
+            if action in {"next", "previous", "pause"} and self.spotify_entity:
+                playback = self.hass.states.get(self.spotify_entity)
+                source = playback.attributes.get("source") if playback else None
+                target = self.playback_targets(request, self.layout(request))["spotify"]
+                if source and target and playback.state == "playing" and (
+                    re.sub(r"[^a-z0-9]", "", source.lower())
+                    == re.sub(r"[^a-z0-9]", "", target.lower())
+                ):
+                    service = {
+                        "next": "player_media_skip_next",
+                        "previous": "player_media_skip_previous",
+                        "pause": "player_media_pause",
+                    }[action]
+                    try:
+                        await self.hass.services.async_call(
+                            "spotifyplus", service, {"entity_id": self.spotify_entity, "delay": 0},
+                            blocking=True,
+                        )
+                    except HomeAssistantError as exc:
+                        raise web.HTTPBadGateway() from exc
+                    self.playback_checked_at = 0
+                    return self.json({"handled": True, "chime": chime})
+            self.hass.async_create_task(self.relay_alexa_command(
+                echo, transport_commands[action], reopen_dashboard=True, reopen_delay=0.5,
+            ))
+            return self.json({"queued": True, "chime": chime})
+        if not isinstance(data, dict) or set(data) not in ({"query"}, {"query", "action"}):
+            raise web.HTTPBadRequest()
+        action = data.get("action", "play")
+        if action not in ("play", "shuffle"):
             raise web.HTTPBadRequest()
         query = data["query"]
         if not isinstance(query, str) or not 1 <= len(query) <= 100:
@@ -566,7 +660,7 @@ class PanelView(HomeAssistantView):
             query, re.IGNORECASE,
         ):
             raise web.HTTPBadRequest()
-        self.hass.async_create_task(self.relay_alexa_command(echo, f"play {query}"))
+        self.hass.async_create_task(self.relay_alexa_command(echo, f"{action} {query}"))
         return self.json({"queued": True, "chime": display_chimes(self.hass.data[DOMAIN], echo)["music"]})
 
     async def voice_smart_home(self, request):
@@ -584,7 +678,10 @@ class PanelView(HomeAssistantView):
         if not isinstance(data, dict) or set(data) != {"verb", "target"}:
             raise web.HTTPBadRequest()
         verb, target = data["verb"], data["target"]
-        if not isinstance(verb, str) or verb not in {"open", "close", "turn on", "turn off", "set", "run", "start", "lock"}:
+        if not isinstance(verb, str) or verb not in {
+            "open", "close", "turn on", "turn off", "set", "run", "start", "lock",
+            "volume up on", "volume down on",
+        }:
             raise web.HTTPBadRequest()
         if not isinstance(target, str) or not 1 <= len(target) <= 120:
             raise web.HTTPBadRequest()
@@ -593,10 +690,14 @@ class PanelView(HomeAssistantView):
             raise web.HTTPBadRequest()
         if re.search(r"\b(?:and then|after that|unlock|disarm)\b", target, re.IGNORECASE):
             raise web.HTTPBadRequest()
-        self.hass.async_create_task(self.relay_alexa_command(echo, f"{verb} {target}", reopen_dashboard=True))
+        is_volume = verb in {"volume up on", "volume down on"}
+        self.hass.async_create_task(self.relay_alexa_command(
+            echo, f"{verb} {target}", reopen_dashboard=True,
+            reopen_delay=0.5 if is_volume else 3,
+        ))
         return self.json({"queued": True, "chime": display_chimes(self.hass.data[DOMAIN], echo)["smart_home"]})
 
-    async def relay_alexa_command(self, echo, command, *, reopen_dashboard=False):
+    async def relay_alexa_command(self, echo, command, *, reopen_dashboard=False, reopen_delay=3):
         # Leave time for the Alexa skill session to close before dispatching.
         await asyncio.sleep(2)
         try:
@@ -615,7 +716,7 @@ class PanelView(HomeAssistantView):
             _LOGGER.warning("Studio Panel Lab could not relay an Alexa request to %s", echo)
             return
         if reopen_dashboard:
-            await asyncio.sleep(3)
+            await asyncio.sleep(reopen_delay)
             try:
                 await self.hass.services.async_call(
                     "media_player", "play_media",
@@ -749,7 +850,7 @@ class PanelView(HomeAssistantView):
             or not re.fullmatch(r"spotify:playlist:[A-Za-z0-9]+", str(data.get("context_uri", "")))
         ):
             raise web.HTTPBadRequest()
-        if "device_id" in data or (name == "spotifyplus" and action in {"player_transfer_playback", "player_media_pause"}):
+        if "device_id" in data or (name == "spotifyplus" and action == "player_transfer_playback"):
             if name != "spotifyplus" or not targets["spotify"]:
                 raise web.HTTPForbidden()
             data["device_id"] = targets["spotify"]
@@ -893,6 +994,8 @@ async def async_setup(hass, config):
             }],
             vol.Required("camera"): vol.Any(None, cv.entity_id),
             vol.Optional("camera_rotation", default="auto"): vol.In(ROTATIONS),
+            vol.Optional("camera_dewarp", default=False): bool,
+            vol.Optional("camera_fill_preview", default=False): bool,
             vol.Optional("spotify_player"): vol.Any(None, cv.entity_id),
             vol.Optional("spotify_connect_name"): vol.All(str, vol.Length(max=128)),
             vol.Optional("volume_player"): vol.Any(None, cv.entity_id),

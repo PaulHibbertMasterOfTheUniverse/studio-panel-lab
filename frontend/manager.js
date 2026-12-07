@@ -320,6 +320,10 @@ class StudioPanelLabManager extends HTMLElement {
         <select name="camera_rotation" aria-label="Camera rotation">${[
           ['auto','Auto rotation'],['0','0°'],['90','90° clockwise'],['180','180°'],['270','90° anticlockwise'],
         ].map(([value,label])=>`<option value="${value}"${value===(layout.camera_rotation||'auto')?' selected':''}>${label}</option>`).join('')}</select></div>
+        <div class="row">
+          <label><input type="checkbox" name="camera_dewarp"${layout.camera_dewarp?' checked':''}> Fisheye correction</label>
+          <label><input type="checkbox" name="camera_fill_preview"${layout.camera_fill_preview?' checked':''}> Fill preview</label>
+        </div>
         <h2>Shortcuts</h2>${slots('scripts',['script'])}
         <h2>Pages</h2><p>Page numbers stay fixed in automations.</p>
         <div class="page-order">${order.map(page=>`<div class="row" data-page="${page}">
@@ -414,7 +418,10 @@ class StudioPanelLabManager extends HTMLElement {
             spotify_player:fields.querySelector('[name=spotify_player]').value||null,
             spotify_connect_name:fields.querySelector('[name=spotify_connect_name]').value.trim(),
             volume_player:fields.querySelector('[name=volume_player]').value||null,
-            camera_rotation:fields.querySelector('[name=camera_rotation]').value,pages:selectedPages,
+            camera_rotation:fields.querySelector('[name=camera_rotation]').value,
+            camera_dewarp:fields.querySelector('[name=camera_dewarp]').checked,
+            camera_fill_preview:fields.querySelector('[name=camera_fill_preview]').checked,
+            pages:selectedPages,
           }});
           status.textContent = 'Saved. Choose Reopen on this Echo to apply the layout.';
           reopen.disabled = false;
