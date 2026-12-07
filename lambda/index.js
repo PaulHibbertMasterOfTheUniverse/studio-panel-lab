@@ -392,7 +392,7 @@ function room(state, demo, gap) {
       volumeTrack
     ],{width:'100%',height:'49%',spacing:gap});
   return row([
-    container(state.levels.map((value,index)=>lightRow(state,index,value,gap)),{width:'51%',height:'100%'}),
+    container(state.levels.map((value,index)=>lightRow(state,index,value,gap)),{width:'51%',height:'100%',paddingRight:32}),
     container([
       ...(!state.layout&&!config.bridge?[row([button(lockLabel(state),send('lock',apl('lockAction')),c.coral,{id:'roomLock',bind:[{name:'lockAction',type:'string',value:lockAction(state)}],width:'32%',height:'100%'}),button(state.roomOn?'Room off':'Room on',send('room'),c.gold,{id:'roomPower',width:'32%',height:'100%',spacing:4}),button(state.mode?'Chill out':'Studio',send('mode'),c.purple,{id:'roomMode',width:'32%',height:'100%',spacing:4})],{width:'100%',height:'6.5%'})]:[]),
       ...(quickSlots(state).length?[row(quickSlots(state).map((slot,index)=>{
