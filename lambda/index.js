@@ -574,7 +574,7 @@ function view(state,demo,viewport) {
   const order=pageOrder(state);
   const pageIndex=slot=>order.indexOf(slot);
   const pageMatch=slot=>apl('event.source.value == '+pageIndex(slot));
-  const pager={type:'Pager',id:'studioPages',initialPage:Math.max(0,pageIndex(start===3?0:start)),width:'100%',grow:1,pageDirection:'horizontal',navigation:order.length===1?'none':'normal',
+  const pager={type:'Pager',id:'studioPages',initialPage:Math.max(0,pageIndex(start===3||(state.layout&&start===4)?0:start)),width:'100%',grow:1,pageDirection:'horizontal',navigation:order.length===1?'none':'normal',
     onPageChanged:[
       ...(!state.paused&&order.includes(2)?[{...photoAuto,when:pageMatch(2)}]:[]),
       ...(order.includes(3)?[{type:'Sequential',sequencer:'spotifyOpen',when:pageMatch(3),commands:showSpotify()}]:[]),
@@ -596,7 +596,7 @@ function view(state,demo,viewport) {
   const cameraOverlay=state.layout&&start===4?[frame(camera(demo,state),'#000000',{
     id:'layoutCamera',position:'absolute',top:0,left:0,width:'100%',height:'100%',borderRadius:0
   })]:[];
-  const content=container([pager,...roomSlots(state).map((_,index)=>palette(state,index)),overlay],{width:'100%',grow:1});
+  const content=container([pager,...roomSlots(state).map((_,index)=>palette(state,index)),...cameraOverlay,overlay],{width:'100%',grow:1});
   const doc={type:'APL',version:'1.8',theme:'dark',settings:{idleTimeout:3600000},
     layouts:{LabPlaylistTile:{
       parameters:[{name:'itemData',type:'any'},{name:'tileId',type:'string'}],
@@ -625,11 +625,11 @@ function view(state,demo,viewport) {
       ['trackNext','M16,5H19V19H16ZM5,5L15,12L5,19Z',c.purple]].map(([name,pathData,fill])=>[name,{
       type:'AVG',version:'1.0',width:24,height:24,items:[{type:'path',pathData,fill}]
     }])),
-    mainTemplate:{parameters:['data'],items:[container([frame(container([
-      t(clock,12,{id:'lab-clock',width:'100%',height:16,textAlign:'right',color:c.soft}),
+    mainTemplate:{parameters:['data'],items:[frame(container([
+      t(clock,12,{id:'lab-clock',width:'100%',height:16,display:state.layout&&start===4?'none':'normal',textAlign:'right',color:c.soft}),
       content,
       t('',13,{display:'none',position:'absolute',left:8,bottom:5,color:c.soft,id:'panel-status',maxLines:1,height:18,width:'98%'})
-    ],{width:'100%',height:'100%',paddingLeft:8,paddingRight:8,paddingTop:4,paddingBottom:4}),c.ink,{width:'100vw',height:'100vh',borderRadius:0}),...cameraOverlay],{width:'100vw',height:'100vh'})]},
+    ],{width:'100%',height:'100%',paddingLeft:8,paddingRight:8,paddingTop:4,paddingBottom:4}),state.layout&&start===4?'#000000':c.ink,{width:'100vw',height:'100vh',borderRadius:0})]},
     onDisplayStateChange:!demo&&config.bridge?[{...send('panelPresence',apl('event.displayState')),sequencer:'panelPresence'}]:[],
     handleTick:[{minimumDelay:1000,commands:[{type:'SetValue',componentId:'lab-clock',property:'text',value:clock}]},...(!demo&&config.bridge?[{minimumDelay:3000,commands:[{...send('artworkTick',apl('displayState')),sequencer:'artworkRefresh'}]}]:[])]
   };
