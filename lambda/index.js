@@ -316,7 +316,7 @@ function lightRow(state, index, level, gap) {
       container([brightnessTrack(index,level,gap,cover?'coverPosition':'brightness',slot.label,singlePage)],
         {width:'69.4%',height:'100%'})
     ]:[])
-  ],{width:'100%',height:'14.7%',spacing:index?gap+2:0});
+  ],{width:'100%',height:0,grow:1,spacing:index?gap+2:0});
 }
 const lockLabel=state=>state.locked===true?(state.allowUnlock?'Unlock':'Locked'):state.locked===false?'Lock':'Check lock';
 const lockAction=state=>state.locked===true?(state.allowUnlock?'unlock':'check'):state.locked===false?'lock':'check';
@@ -377,7 +377,7 @@ function room(state, demo, gap) {
     onCancel:[restoreNavigation,volumeAdjusting(false)],
     item:container(Array.from({length:10},(_,i)=>frame({type:'Container'},
       apl(`(volumeAdjusting ? volumePreview : volume) >= ${(10-i)*10-5} ? '${c.purple}' : '${c.card}'`),
-      {width:'100%',height:'9%',spacing:i?2:0,borderRadius:0})),{width:'100%',height:'100%',justifyContent:'spaceBetween'})
+      {width:'100%',height:0,grow:1,spacing:i?gap:0,borderRadius:0})),{width:'100%',height:'100%',justifyContent:'spaceBetween'})
   };
   const artworkPanel=row([
       {type:'TouchWrapper',width:'60%',height:'100%',onPress:showSpotify(),accessibilityLabel:'Open Spotify',
@@ -388,9 +388,9 @@ function room(state, demo, gap) {
           container([center('Spotify')],{id:'roomCoverPlaceholder',position:'absolute',left:0,top:0,width:'100%',height:'100%',display:cover?'none':'normal'})
         ],{width:'100%',height:'100%'}),c.card,{width:'100%',height:'100%'})},
       container([t(isTransportPlaying(state)?'Playing':'Paused',12,{id:'roomPlaying',color:c.gold}),t(safe(mediaLabel),19,{id:'roomTrack',fontWeight:'bold',maxLines:5})],
-        {width:'23%',spacing:gap}),
+        {width:0,grow:1,spacing:gap}),
       volumeTrack
-    ],{width:'100%',height:'49%',spacing:gap});
+    ],{width:'100%',height:0,grow:1,spacing:gap});
   return row([
     container(state.levels.map((value,index)=>lightRow(state,index,value,gap)),{width:'51%',height:'100%',paddingRight:32}),
     container([
@@ -414,7 +414,7 @@ function room(state, demo, gap) {
             position:'absolute',left:0,top:0,width:'100%',height:'100%'})
         ],{width:'100%',height:'100%'}),c.card,{width:'100%',height:'100%'})}]:[]),
       artworkPanel,
-      row([transportIcon(true,{id:'roomPrev',width:'32%',height:'100%'}),button(playbackLabel(state),send('transport','media_play_pause',apl('buttonPlaying')),c.purple,{id:'roomTransport',bind:[{name:'buttonPlaying',type:'boolean',value:isTransportPlaying(state)===true}],width:'32%',height:'100%',spacing:4}),transportIcon(false,{id:'roomNext',width:'32%',height:'100%',spacing:4})],{width:'100%',height:'6.5%',spacing:gap})
+      row([transportIcon(true,{id:'roomPrev',width:'32%',height:'100%'}),button(playbackLabel(state),send('transport','media_play_pause',apl('buttonPlaying')),apl("buttonPlaying ? '#f4b2b8' : '#b7e4bf'"),{id:'roomTransport',bind:[{name:'buttonPlaying',type:'boolean',value:isTransportPlaying(state)===true}],width:'32%',height:'100%',spacing:4}),transportIcon(false,{id:'roomNext',width:'32%',height:'100%',spacing:4})],{width:'100%',height:'9%',spacing:gap})
     ],{width:'47%',height:'100%',spacing:gap})
   ],{width:'100%',height:'100%'});
 }
@@ -500,11 +500,11 @@ function camera(demo, state) {
   const poster = demo ? '' : web(state.cameraPoster || (!state.layout ? config.cameraStill : ''));
   if(video && play) {
     return container([
-      {type:'Video',id:'studioCamera',source:[{url:video}],width:'100%',height:'84%',autoplay:true,audioTrack:'none',scale:'best-fit',
+      {type:'Video',id:'studioCamera',source:[{url:video}],width:'100%',height:'100%',autoplay:true,audioTrack:'none',scale:'best-fit',
         onPlay:[setValue('cameraStatus','text',title+' · Live')],
         onTrackFail:[{...send('cameraFallback',apl('event.errorCode')),sequencer:'cameraFallback'}]},
       row([t(title+' · Connecting…',16,{id:'cameraStatus',grow:1}),
-        button('Close',send('cameraClose'),c.purple,{width:115,height:38})],{width:'100%',spacing:5})
+        button('Close',send('cameraClose'),c.purple,{width:115,height:38})],{position:'absolute',left:12,right:12,bottom:10,alignItems:'center'})
     ],{width:'100%',height:'100%'});
   }
   return container([
@@ -593,10 +593,10 @@ function view(state,demo,viewport) {
     spotify(state)
   ],{id:'spotifyOverlay',display:start===3?'normal':'none',position:'absolute',left:0,top:0,
     width:'100%',height:'100%',alignItems:'center',justifyContent:'center'});
-  const cameraOverlay=state.layout&&start===4?[container([camera(demo,state)],{
-    id:'layoutCamera',position:'absolute',top:0,left:0,width:'100%',height:'100%'
+  const cameraOverlay=state.layout&&start===4?[frame(camera(demo,state),'#000000',{
+    id:'layoutCamera',position:'absolute',top:0,left:0,width:'100%',height:'100%',borderRadius:0
   })]:[];
-  const content=container([pager,...roomSlots(state).map((_,index)=>palette(state,index)),...cameraOverlay,overlay],{width:'100%',grow:1});
+  const content=container([pager,...roomSlots(state).map((_,index)=>palette(state,index)),overlay],{width:'100%',grow:1});
   const doc={type:'APL',version:'1.8',theme:'dark',settings:{idleTimeout:3600000},
     layouts:{LabPlaylistTile:{
       parameters:[{name:'itemData',type:'any'},{name:'tileId',type:'string'}],
@@ -625,11 +625,11 @@ function view(state,demo,viewport) {
       ['trackNext','M16,5H19V19H16ZM5,5L15,12L5,19Z',c.purple]].map(([name,pathData,fill])=>[name,{
       type:'AVG',version:'1.0',width:24,height:24,items:[{type:'path',pathData,fill}]
     }])),
-    mainTemplate:{parameters:['data'],items:[frame(container([
+    mainTemplate:{parameters:['data'],items:[container([frame(container([
       t(clock,12,{id:'lab-clock',width:'100%',height:16,textAlign:'right',color:c.soft}),
       content,
       t('',13,{display:'none',position:'absolute',left:8,bottom:5,color:c.soft,id:'panel-status',maxLines:1,height:18,width:'98%'})
-    ],{width:'100%',height:'100%',paddingLeft:8,paddingRight:8,paddingTop:4,paddingBottom:4}),c.ink,{width:'100vw',height:'100vh',borderRadius:0})]},
+    ],{width:'100%',height:'100%',paddingLeft:8,paddingRight:8,paddingTop:4,paddingBottom:4}),c.ink,{width:'100vw',height:'100vh',borderRadius:0}),...cameraOverlay],{width:'100vw',height:'100vh'})]},
     onDisplayStateChange:!demo&&config.bridge?[{...send('panelPresence',apl('event.displayState')),sequencer:'panelPresence'}]:[],
     handleTick:[{minimumDelay:1000,commands:[{type:'SetValue',componentId:'lab-clock',property:'text',value:clock}]},...(!demo&&config.bridge?[{minimumDelay:3000,commands:[{...send('artworkTick',apl('displayState')),sequencer:'artworkRefresh'}]}]:[])]
   };
