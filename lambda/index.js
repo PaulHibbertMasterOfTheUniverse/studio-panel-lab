@@ -50,6 +50,7 @@ async function loadConnection() {
         Object.assign(config,{
           base:privateConfig.base, token:privateConfig.key, owner:privateConfig.owner, ownerFingerprint:privateConfig.ownerFingerprint, bridge:true,
           lights:[], mac:[], room:'', lock:'', canLock:false,
+          customAcknowledgements:privateConfig.customAcknowledgements===true,
           media:entity(privateConfig.mediaEntity),
           spotify:entity(privateConfig.spotifyEntity),
           speaker:typeof privateConfig.spotifyDevice==='string'?privateConfig.spotifyDevice:'',
@@ -202,25 +203,49 @@ async function syncSpeaker(state, live=false){
   const usesSpotify=(nowPlaying&&await refreshArtwork(state,nowPlaying).catch(()=>false))
     ||setSpotifyState(state,spotify)||(!live&&await refreshArtwork(state).catch(()=>false));
   if(usesSpotify&&!live)await ensureTrackArtwork(state);
+  if (live) {
+    const active = nowPlaying?.service_response?.result;
+    const item = active?.is_playing === true ? active.item : null;
+    const attrs = spotify?.state === 'playing' ? spotify.attributes : null;
+    const title = item?.name || attrs?.media_title || '';
+    const identity = item?.id || title;
+    const fallback = !item || (item.id && attrs?.media_content_id === 'spotify:track:' + item.id)
+      || (item.name && attrs?.media_title === item.name);
+    const image = web(item?.album?.images?.[0]?.url || item?.album?.image_url)
+      || (fallback && (web(attrs?.entity_picture) || mediaUrl(attrs?.spotify_cover_path)));
+    if (image || (identity && identity !== state.spotifyArtworkIdentity)) state.artwork = image || '';
+    if (identity) state.spotifyArtworkIdentity = identity;
+    state.spotifyArtworkTitle = title;
+    const destination = spotifyTarget(state);
+    const source = active?.device?.name || spotify?.attributes?.source;
+    const onDestination = !destination || active?.device?.id === destination
+      || (source && normalizeSpeaker(source) === normalizeSpeaker(destination));
+    const isPlaying = typeof active?.is_playing === 'boolean' ? active.is_playing : spotify?.state === 'playing';
+    state.spotifyPlaying = Boolean(onDestination && isPlaying);
+  }
   if(Number.isFinite(speaker?.attributes?.volume_level))state.volume=bounded(speaker.attributes.volume_level*100);
   if(!usesSpotify&&['playing','buffering','paused','idle','standby','off'].includes(speaker?.state)){
     state.playing=['playing','buffering'].includes(speaker.state);
     if(speaker.attributes?.media_title)state.track=speaker.attributes.media_title;
   }
 }
-const playbackLabel = state => typeof state.playing==='boolean'?(state.playing?'Pause':'Play'):'Play / Pause';
+const isTransportPlaying = state => state.spotifyPlaying ?? state.playing;
+const playbackLabel = state => typeof isTransportPlaying(state)==='boolean'?(isTransportPlaying(state)?'Pause':'Play'):'Play / Pause';
 function speakerCommands(state){
   const commands=[
-    setValue('roomTrack','text',safe(state.track||'Spotify')),
-    setValue('roomPlaying','text',typeof state.playing==='boolean'?(state.playing?'Playing':'Paused'):''),
+    setValue('roomTrack','text',safe(state.spotifyArtworkTitle||state.track||'Spotify')),
+    setValue('roomPlaying','text',typeof isTransportPlaying(state)==='boolean'?(isTransportPlaying(state)?'Playing':'Paused'):''),
     ...['roomTransport'].flatMap(id=>[
-      setValue(id+'-label','text',playbackLabel(state)),setValue(id,'buttonPlaying',state.playing===true),setValue(id,'accessibilityLabel',playbackLabel(state))
+      setValue(id+'-label','text',playbackLabel(state)),setValue(id,'buttonPlaying',isTransportPlaying(state)===true),setValue(id,'accessibilityLabel',playbackLabel(state))
     ])
   ];
   if(Number.isFinite(state.volume))commands.push(setValue('roomVolume','volume',state.volume));
-  if(web(state.artwork)&&state.artwork!==state.shownArtwork){
-    commands.push(setValue('roomCover','source',state.artwork));
-    state.shownArtwork=state.artwork;
+  const artwork = web(state.artwork);
+  if (artwork !== (state.shownArtwork || '')) {
+    commands.push(setValue('roomCover','display',artwork?'normal':'none'));
+    commands.push(setValue('roomCoverPlaceholder','display','normal'));
+    commands.push(setValue('roomCover','source',artwork));
+    state.shownArtwork = artwork;
   }
   return commands;
 }
@@ -332,14 +357,26 @@ function room(state, demo, gap) {
   const cover=web(state.artwork || (demo ? demoMedia[0].image : ''));
   const mediaLabel=state.track||(demo?'Focus mix':'Spotify');
   const volumePosition=apl('Math.round(100 * Math.max(0, Math.min(1, 1 - event.component.y / Math.max(1, event.component.height))))');
-  const setVolume=setValue('roomVolume','volume',volumePosition);
+  const volume = state.volume ?? (demo ? 30 : 0);
+  const setVolume = setValue('roomVolume','volumePreview',volumePosition);
+  const volumeAdjusting = adjusting => ({
+    ...setValue('roomVolume','volumeAdjusting',adjusting),sequencer:'volumeSettle'
+  });
+  const restoreNavigation = setValue('studioPages','navigation',pageOrder(state).length===1?'none':'normal');
   const volumeTrack={
     type:'TouchWrapper',id:'roomVolume',width:'12%',height:'100%',spacing:gap,accessibilityLabel:'Speaker volume',
-    bind:[{name:'volume',type:'number',value:state.volume??(demo?30:0)}],
-    onDown:[setVolume],onMove:[setVolume],
-    onUp:[setVolume,{...send('volume',volumePosition),sequencer:'volume'}],
+    bind:[
+      {name:'volume',type:'number',value:volume},
+      {name:'volumePreview',type:'number',value:volume},
+      {name:'volumeAdjusting',type:'boolean',value:false}
+    ],
+    onDown:[setValue('studioPages','navigation','none'),setVolume,volumeAdjusting(true)],
+    onMove:[setVolume],
+    onUp:[setVolume,restoreNavigation,{...send('volume',volumePosition),sequencer:'volume'},
+      {...volumeAdjusting(false),delay:3500}],
+    onCancel:[restoreNavigation,volumeAdjusting(false)],
     item:container(Array.from({length:10},(_,i)=>frame({type:'Container'},
-      apl(`volume >= ${(10-i)*10-5} ? '${c.purple}' : '${c.card}'`),
+      apl(`(volumeAdjusting ? volumePreview : volume) >= ${(10-i)*10-5} ? '${c.purple}' : '${c.card}'`),
       {width:'100%',height:'9%',spacing:i?2:0,borderRadius:0})),{width:'100%',height:'100%',justifyContent:'spaceBetween'})
   };
   const artworkPanel=row([
@@ -350,7 +387,7 @@ function room(state, demo, gap) {
             onFail:[setValue('roomCoverPlaceholder','display','normal'),{...send('coverFailed'),sequencer:'coverDiagnostics'}]}),
           container([center('Spotify')],{id:'roomCoverPlaceholder',position:'absolute',left:0,top:0,width:'100%',height:'100%',display:cover?'none':'normal'})
         ],{width:'100%',height:'100%'}),c.card,{width:'100%',height:'100%'})},
-      container([t(state.playing?'Playing':'Paused',12,{id:'roomPlaying',color:c.gold}),t(safe(mediaLabel),19,{id:'roomTrack',fontWeight:'bold',maxLines:5})],
+      container([t(isTransportPlaying(state)?'Playing':'Paused',12,{id:'roomPlaying',color:c.gold}),t(safe(mediaLabel),19,{id:'roomTrack',fontWeight:'bold',maxLines:5})],
         {width:'23%',spacing:gap}),
       volumeTrack
     ],{width:'100%',height:'49%',spacing:gap});
@@ -369,15 +406,15 @@ function room(state, demo, gap) {
         accessibilityLabel:'Open camera',item:frame(container([
           ...(!demo&&state.cameraUrl&&!(state.layout&&state.page===4)?[{type:'Video',id:'x16Preview',source:[{url:state.cameraUrl}],
             position:'absolute',left:0,top:0,width:'100%',height:'100%',
-            autoplay:[0,3].includes(state.page)&&!state.cameraPlay,audioTrack:'none',scale:'best-fit',
+            autoplay:[0,3].includes(state.page)&&!state.cameraPlay,audioTrack:'none',scale:state.layout?.camera_fill_preview?'best-fill':'best-fit',
             onPlay:[setValue('x16PreviewPoster','display','none')],
             onTrackFail:[setValue('x16PreviewPoster','display','normal'),
               {...send('cameraPreviewReturn'),delay:5000,sequencer:'cameraPreviewRetry'}]}]:[]),
-          container([camera?picture(camera):center('Camera')],{id:'x16PreviewPoster',
+          container([camera?picture(camera,{scale:state.layout?.camera_fill_preview?'best-fill':'best-fit'}):center('Camera')],{id:'x16PreviewPoster',
             position:'absolute',left:0,top:0,width:'100%',height:'100%'})
         ],{width:'100%',height:'100%'}),c.card,{width:'100%',height:'100%'})}]:[]),
       artworkPanel,
-      row([transportIcon(true,{id:'roomPrev',width:'32%',height:'100%'}),button(playbackLabel(state),send('transport','media_play_pause',apl('buttonPlaying')),c.purple,{id:'roomTransport',bind:[{name:'buttonPlaying',type:'boolean',value:state.playing===true}],width:'32%',height:'100%',spacing:4}),transportIcon(false,{id:'roomNext',width:'32%',height:'100%',spacing:4})],{width:'100%',height:'6.5%',spacing:gap})
+      row([transportIcon(true,{id:'roomPrev',width:'32%',height:'100%'}),button(playbackLabel(state),send('transport','media_play_pause',apl('buttonPlaying')),c.purple,{id:'roomTransport',bind:[{name:'buttonPlaying',type:'boolean',value:isTransportPlaying(state)===true}],width:'32%',height:'100%',spacing:4}),transportIcon(false,{id:'roomNext',width:'32%',height:'100%',spacing:4})],{width:'100%',height:'6.5%',spacing:gap})
     ],{width:'47%',height:'100%',spacing:gap})
   ],{width:'100%',height:'100%'});
 }
@@ -614,7 +651,7 @@ function setLayoutControlState(state,lights){
   state.coverCapabilities=lights.map((result,index)=>{
     if(!roomSlots(state)[index]?.entity_id?.startsWith('cover.'))return {};
     const flags=result?.attributes?.supported_features||0;
-    return {open:Boolean(flags&1),close:Boolean(flags&2),position:Boolean(flags&4),stop:Boolean(flags&8)};
+    return {open:Boolean(flags&1),close:Boolean(flags&2),position:Boolean(flags&4),stop:Boolean(flags&8),pending:!result||result.state==='unavailable'||result.state==='unknown'};
   });
   state.levels=lights.map((result,index)=>roomSlots(state)[index]?.entity_id?.startsWith('cover.')
     ? bounded(result?.attributes?.current_position??(result?.state==='open'?100:0))
@@ -659,8 +696,14 @@ async function change(state,args,demo){
   if(state.layout&&['room','mode','lock'].includes(type))return;
   if(domain==='cover'&&['power','coverPosition','coverAction'].includes(type)){
     const current=state.levels[index];
+    let isOpen=current>0;
+    if(type==='power'&&!demo){
+      const actual=await slotLookup(slot.entity_id,state);
+      if(!actual||['unknown','unavailable'].includes(actual.state))throw Error('Cover unavailable');
+      isOpen=['open','opening'].includes(actual.state)||(actual.attributes?.current_position>0&&actual.state!=='closing');
+    }
     const action=type==='coverPosition'?'set_cover_position'
-      :type==='power'?(current>0?'close_cover':'open_cover'):value;
+      :type==='power'?(isOpen?'close_cover':'open_cover'):value;
     const feature={set_cover_position:'position',open_cover:'open',close_cover:'close',stop_cover:'stop'}[action];
     if(!feature||!state.coverCapabilities?.[index]?.[feature])throw Error('Cover action unavailable');
     const position=bounded(value);
@@ -785,15 +828,20 @@ async function change(state,args,demo){
   }
   if(type==='transport'&&['media_previous_track','media_play_pause','media_next_track'].includes(index)){
     if(demo){if(index==='media_play_pause')state.playing=!state.playing;return;}
-    const speaker=spotifyTarget(state);
     const media=mediaTarget(state);
-    if(index==='media_play_pause'&&config.spotify&&speaker){
-      const pause=typeof value==='boolean'?value:state.playing===true;
-      await service('spotifyplus',pause?'player_media_pause':'player_transfer_playback',{
-        entity_id:config.spotify,device_id:speaker,...(pause?{}:{play:true})
-      },state.deviceQuery);
-      await refreshArtwork(state).catch(()=>null);
-      state.message=pause?'Pausing Spotify…':'Starting Spotify…';
+    if (config.spotify) {
+      const pause = typeof value === 'boolean' ? value : isTransportPlaying(state) === true;
+      const action = {
+        media_play_pause: pause ? 'player_media_pause' : 'player_transfer_playback',
+        media_next_track: 'player_media_skip_next',
+        media_previous_track: 'player_media_skip_previous',
+      }[index];
+      const destination = action === 'player_transfer_playback' ? spotifyTarget(state) : '';
+      if (action === 'player_transfer_playback' && !destination) throw Error('Spotify speaker unavailable');
+      await service('spotifyplus', action, {
+        entity_id:config.spotify, ...(destination ? {device_id:destination,play:true} : {})
+      }, state.deviceQuery);
+      if (index === 'media_play_pause') state.spotifyPlaying = !pause;
       return;
     }
     if(media)await service('media_player',index,{entity_id:media},state.deviceQuery);
@@ -979,7 +1027,15 @@ exports.handler=async envelope=>{
   const request=envelope.request||{};
   if(request.type==='SessionEndedRequest')return {version:'1.0',response:{}};
   const intentName = request.type === 'IntentRequest' ? request.intent?.name : undefined;
-  if (intentName === 'AMAZON.CancelIntent') return { version: '1.0', response: { shouldEndSession: true } };
+  if (intentName === 'AMAZON.CancelIntent') {
+    if (envelope.context?.['Alexa.Presentation.APL']?.token !== 'studio-panel-lab') {
+      return {version:'1.0', response:{shouldEndSession:true}};
+    }
+    return {version:'1.0',sessionAttributes:envelope.session?.attributes||{},response:{directives:[{
+      type:'Alexa.Presentation.APL.ExecuteCommands',token:'studio-panel-lab',
+      commands:[setValue('panel-status','display','none')]
+    }]}};
+  }
   if(!envelope.context?.System?.device?.supportedInterfaces?.['Alexa.Presentation.APL'])return speech('Open Studio Panel Lab on an Echo Show.');
   if(!['LaunchRequest','IntentRequest','Alexa.Presentation.APL.UserEvent'].includes(request.type))return {version:'1.0',response:{}};
   if (intentName === 'OpenYouTubeIntent') return openYouTube();
@@ -1032,6 +1088,35 @@ exports.handler=async envelope=>{
         : 'I could not complete that Studio Panel Lab routine.');
     }
   }
+  if (intentName === 'PanelVolumeUpIntent' || intentName === 'PanelVolumeDownIntent') {
+    const direction = intentName === 'PanelVolumeUpIntent' ? 'up' : 'down';
+    const target = request.intent.slots?.DeviceQuery?.value?.trim();
+    try {
+      if (target) {
+        if (demo || !config.bridge || !state.deviceQuery) return speech('Register this Echo in Studio Panel Lab first.');
+        const queued = await ha('/api/voice/smart_home' + state.deviceQuery, {verb: 'volume ' + direction + ' on', target});
+        const response = {shouldEndSession:true};
+        if (queued?.chime !== false) {
+          response.outputSpeech = {
+            type:'SSML',
+            ssml:'<speak><audio src="soundbank://soundlibrary/alarms/beeps_and_bloops/bell_02"/></speak>'
+          };
+        }
+        return {version:'1.0',response};
+      }
+      const speaker = mediaTarget(state);
+      if (!demo && !speaker) return speech('No volume speaker is configured.');
+      if (!demo) {
+        const media = await slotLookup(speaker, state);
+        const current = media?.attributes?.volume_level;
+        if (!Number.isFinite(current)) return speech('I could not read that speaker’s volume.');
+        await change(state, ['volume', current * 100 + (direction === 'up' ? 10 : -10)], false);
+      }
+      return {version:'1.0',sessionAttributes:{panel:state},response:{shouldEndSession:true}};
+    } catch (error) {
+      return speech('I could not adjust that speaker’s volume.');
+    }
+  }
   if (alexaSmartHomeActions.has(intentName) || intentName === 'WantPanelActionIntent') {
     const command = alexaSmartHomeRequest(request.intent);
     if (!command) return speech('Tell me the smart-home device and what you want it to do.');
@@ -1077,7 +1162,13 @@ exports.handler=async envelope=>{
       }
     };
   }
-  if (['PlayPanelMusicIntent', 'StopPanelMusicIntent', 'AMAZON.StopIntent', 'SetPanelTimerIntent'].includes(intentName)) {
+  const musicTransportActions = {
+    NextPanelTrackIntent: 'next', PreviousPanelTrackIntent: 'previous',
+    PausePanelMusicIntent: 'pause', ResumePanelMusicIntent: 'resume',
+    StopPanelMusicIntent: 'stop', 'AMAZON.StopIntent': 'stop'
+  };
+  const musicTransport = musicTransportActions[intentName];
+  if (musicTransport || ['PlayPanelMusicIntent', 'ShufflePanelMusicIntent', 'SetPanelTimerIntent'].includes(intentName)) {
     const panel = feedback => ({
       version: '1.0',
       sessionAttributes: { panel: state },
@@ -1087,7 +1178,8 @@ exports.handler=async envelope=>{
           document: view(state, demo, envelope.context.Viewport), datasources: {}
         }],
         ...(feedback?.message ? { outputSpeech: { type: 'PlainText', text: feedback.message } } : {}),
-        ...(feedback?.card ? { card: feedback.card } : {})
+        ...(feedback?.card ? { card: feedback.card } : {}),
+        ...(feedback?.acknowledge ? { outputSpeech: acknowledgementChime } : {})
       }
     });
     if (intentName === 'SetPanelTimerIntent') return panel(await panelTimer(request, envelope.context.System));
@@ -1097,15 +1189,30 @@ exports.handler=async envelope=>{
       return exiting ? exit : panel({ message: 'Register this Echo in Studio Panel Lab to use voice playback.' });
     }
     try {
-      if (intentName === 'PlayPanelMusicIntent') {
+      const shuffle = intentName === 'ShufflePanelMusicIntent';
+      if (intentName === 'PlayPanelMusicIntent' || shuffle) {
         const query = request.intent.slots?.MusicQuery?.value?.trim();
-        if (!query) return panel({ message: 'Tell me which song, artist or genre to play.' });
-        const queued = await ha('/api/voice/music' + state.deviceQuery, { query });
+        if (!query) return panel({ message: 'Tell me what to ' + (shuffle ? 'shuffle.' : 'play.') });
+        const queued = await ha('/api/voice/music' + state.deviceQuery, shuffle ? { query, action: 'shuffle' } : { query });
         if (queued?.chime !== false) exit.response.outputSpeech = acknowledgementChime;
         return exit;
       }
-      await ha('/api/voice/pause' + state.deviceQuery, {});
-      return exiting ? exit : panel();
+      if (musicTransport === 'resume' && config.spotify) {
+        const display = await ha('/api/display/lab' + state.deviceQuery, undefined, 1300);
+        const destination = display?.playback_targets?.spotify;
+        if (!destination) return panel({message:'No Spotify speaker is configured for this display.'});
+        await service('spotifyplus', 'player_transfer_playback', {
+          entity_id:config.spotify, device_id:destination, play:true
+        }, state.deviceQuery);
+        return panel({acknowledge:display.voice_music_chime !== false});
+      }
+      const transportResult = await ha('/api/voice/music' + state.deviceQuery, { action: musicTransport }, 4200);
+      if (transportResult?.handled) {
+        if (musicTransport === 'pause') state.spotifyPlaying = false;
+        return panel({ acknowledge: transportResult.chime !== false });
+      }
+      if (transportResult?.chime !== false) exit.response.outputSpeech = acknowledgementChime;
+      return exit;
     } catch (error) {
       if (exiting) return exit;
       if (error.status === 403) return panel({ message: 'Enable voice playback in Home Assistant and register this Echo.' });
@@ -1150,9 +1257,10 @@ exports.handler=async envelope=>{
   const lightIndex=args[1];
   if(args[0]!=='slides')state.photoControls=false;
   if(args[0]==='cameraPreviewReturn'&&request.type==='Alexa.Presentation.APL.UserEvent'&&request.token==='studio-panel-lab'&&!demo){
+    if(state.layout&&state.page===4)return {version:'1.0',sessionAttributes:{panel:state},response:{}};
     const live=await getCamera(state).catch(()=>null);
     if(live?.video)state.cameraUrl=live.video;
-    const commands=state.cameraUrl&&!(state.layout&&state.page===4)?[{type:'PlayMedia',componentId:'x16Preview',audioTrack:'none',source:[{url:state.cameraUrl}]}]:[];
+    const commands=state.cameraUrl?[{type:'PlayMedia',componentId:'x16Preview',audioTrack:'none',source:[{url:state.cameraUrl}]}]:[];
     return {version:'1.0',sessionAttributes:{panel:state},response:{directives:commands.length?[
       {type:'Alexa.Presentation.APL.ExecuteCommands',token:request.token,commands}]:[]}};
   }
@@ -1195,6 +1303,23 @@ exports.handler=async envelope=>{
           }]}};
         }
       }
+      if (visibility === 'foreground' && page === 0 && state.coverCapabilities?.some(cover => cover.pending)) {
+        const slots = roomSlots(state);
+        let restoredSlider = false;
+        await Promise.all(state.coverCapabilities.map(async (cover, index) => {
+          if (!cover.pending) return;
+          const entity = await slotLookup(slots[index]?.entity_id, state);
+          if (!entity || ['unavailable','unknown'].includes(entity.state)) return;
+          const flags = entity.attributes?.supported_features || 0;
+          state.coverCapabilities[index] = {open:Boolean(flags&1),close:Boolean(flags&2),position:Boolean(flags&4),stop:Boolean(flags&8)};
+          state.levels[index] = bounded(entity.attributes?.current_position ?? (entity.state === 'open' ? 100 : 0));
+          if (flags & 4) restoredSlider = true;
+        }));
+        if (restoredSlider) return {version:'1.0',sessionAttributes:{panel:state},response:{directives:[{
+          type:'Alexa.Presentation.APL.RenderDocument',token:request.token,
+          document:view(state,false,envelope.context.Viewport),datasources:{}
+        }]}};
+      }
       if(visibility==='foreground'&&page===0)await refreshQuick(state);
       if (visibility === 'foreground' && page === 0 && !state.cameraUrl && state.layout?.camera) {
         const live = await getCamera(state).catch(() => null);
@@ -1212,10 +1337,14 @@ exports.handler=async envelope=>{
         commands.push(...await refreshLightMeters(state));
       }
       if(visibility==='foreground' && [0,1,2].includes(display?.requested_page) && pageOrder(state).includes(display.requested_page) && (display.requested_page!==page || state.page===4)){
-        commands.push(...closeSpotify(),setPage(pageOrder(state).indexOf(display.requested_page),'studioPages','absolute'));
-        if(state.layout&&state.page===4){           state.cameraPlay=false;           state.page=display.requested_page;           return {version:'1.0',sessionAttributes:{panel:state},response:{directives:[{             type:'Alexa.Presentation.APL.RenderDocument',token:request.token,             document:view(state,false,envelope.context.Viewport),datasources:{}           }]}};         }
+        const leavingCameraOverlay=state.layout&&state.page===4;
         state.cameraPlay=false;
         state.page=display.requested_page;
+        if(leavingCameraOverlay)return {version:'1.0',sessionAttributes:{panel:state},response:{directives:[{
+          type:'Alexa.Presentation.APL.RenderDocument',token:request.token,
+          document:view(state,false,envelope.context.Viewport),datasources:{}
+        }]}};
+        commands.push(...closeSpotify(),setPage(pageOrder(state).indexOf(state.page),'studioPages','absolute'));
       }
       if(photoLinksRenewed){
         state.photoSources.forEach((url,index)=>commands.push(setValue('studioPhoto-'+index,'source',url)));
@@ -1271,7 +1400,9 @@ exports.handler=async envelope=>{
   try{
     if(request.type==='LaunchRequest'&&!demo){
       if(config.bridge){
-        const display=await ha(displayEndpoint,undefined,850).catch(()=>null);
+        const display = await ha(displayEndpoint, undefined, 850).catch(() =>
+          ha(displayEndpoint, undefined, 1400).catch(() => null));
+        if (!display) return {version:'1.0', response:{shouldEndSession:true}};
         state.layout=display?.layout||null;
         state.playbackTargets=display?.playback_targets||null;
         if(display?.apply_layout)state.layoutTicket=display.apply_layout;
@@ -1318,4 +1449,40 @@ exports.handler=async envelope=>{
     state.message={playItem:'Spotify could not start on the configured speaker',lock:'The door lock did not accept the command',cameraPlay:'The live camera is unavailable',reloadPhotos:'Could not load the NAS slideshow'}[action]||'This action could not be completed';
   }
   return {version:'1.0',sessionAttributes:{panel:state},response:{directives:[{type:'Alexa.Presentation.APL.RenderDocument',token:'studio-panel-lab',document:view(state,demo,envelope.context.Viewport),datasources:{}}]}};
+};
+
+// Swap the skill's acknowledgement clips without changing when it plays them.
+const handleBeforeCustomAcknowledgements = exports.handler;
+let acknowledgementStorage;
+function acknowledgementFile(intent) {
+  const name = intent?.name || '';
+  if (/Music|Track|Volume|^AMAZON.StopIntent$/.test(name)) return 'padd_3.mp3';
+  if (/Routine|Mode|RedAlert/.test(name)) return 'processing3.mp3';
+  const query = intent?.slots?.DeviceQuery?.value || '';
+  if (/\b(?:blind|blinds|curtain|curtains|shade|shades|cover|covers|shutter|shutters)\b/i.test(query)
+      || /^(Open|Close)PanelDeviceIntent$/.test(name)) return 'input_ok_4.mp3';
+  if (/Brightness|Colour|Color|TurnPanelDevice(On|Off)|Light/.test(name) || /\blights?\b/i.test(query)) return 'scrshow.mp3';
+  return 'processing3.mp3';
+}
+exports.handler = async envelope => {
+  const reply = await handleBeforeCustomAcknowledgements(envelope);
+  const speech = reply?.response?.outputSpeech;
+  const sound = /<audio\s+src="soundbank:\/\/[^"<>]+"\s*\/>/;
+  if (!config.customAcknowledgements || speech?.type !== 'SSML' || !sound.test(speech.ssml || '') || !process.env.S3_PERSISTENCE_BUCKET) return reply;
+  try {
+    if (!acknowledgementStorage) {
+      const AWS = require('aws-sdk');
+      acknowledgementStorage = new AWS.S3({signatureVersion:'v4', region:process.env.S3_PERSISTENCE_REGION});
+    }
+    const url = await acknowledgementStorage.getSignedUrlPromise('getObject', {
+      Bucket:process.env.S3_PERSISTENCE_BUCKET,
+      Key:'Media/' + acknowledgementFile(envelope.request?.intent),
+      Expires:60,
+    });
+    const escaped = url.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+    reply.response.outputSpeech = {...speech, ssml:speech.ssml.replace(sound, '<audio src="' + escaped + '"/>')};
+  } catch (error) {
+    console.warn('Studio Panel Lab could not sign acknowledgement audio', error.code || error.name);
+  }
+  return reply;
 };
