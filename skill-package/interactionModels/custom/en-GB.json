@@ -62,12 +62,76 @@
           ]
         },
         {
+          "name": "ShufflePanelMusicIntent",
+          "slots": [
+            {
+              "name": "MusicQuery",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "shuffle {MusicQuery}"
+          ]
+        },
+        {
+          "name": "NextPanelTrackIntent",
+          "samples": [
+            "next",
+            "next track",
+            "next song",
+            "skip",
+            "skip track",
+            "skip song",
+            "skip this song",
+            "skip this track",
+            "play the next song",
+            "play the next track"
+          ]
+        },
+        {
+          "name": "PreviousPanelTrackIntent",
+          "samples": [
+            "previous",
+            "previous track",
+            "previous song",
+            "last track",
+            "last song",
+            "go back a song",
+            "go back a track",
+            "play the previous song",
+            "play the previous track"
+          ]
+        },
+        {
+          "name": "PausePanelMusicIntent",
+          "samples": [
+            "pause",
+            "pause music",
+            "pause the music",
+            "pause playback",
+            "pause the song"
+          ]
+        },
+        {
+          "name": "ResumePanelMusicIntent",
+          "samples": [
+            "play",
+            "resume",
+            "resume music",
+            "resume the music",
+            "continue playing",
+            "resume playback",
+            "unpause",
+            "unpause the music"
+          ]
+        },
+        {
           "name": "StopPanelMusicIntent",
           "samples": [
             "stop the music",
             "stop music",
-            "pause the music",
-            "pause music"
+            "stop playback",
+            "stop playing music"
           ]
         },
         {
@@ -84,6 +148,34 @@
             "set a {Duration} timer",
             "start a {Duration} timer",
             "set a timer"
+          ]
+        },
+        {
+          "name": "PanelVolumeUpIntent",
+          "slots": [
+            {
+              "name": "DeviceQuery",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "volume up",
+            "volume up on {DeviceQuery}",
+            "turn the volume up on {DeviceQuery}"
+          ]
+        },
+        {
+          "name": "PanelVolumeDownIntent",
+          "slots": [
+            {
+              "name": "DeviceQuery",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "volume down",
+            "volume down on {DeviceQuery}",
+            "turn the volume down on {DeviceQuery}"
           ]
         },
         {
