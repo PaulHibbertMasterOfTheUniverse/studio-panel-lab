@@ -502,7 +502,7 @@ function camera(demo, state) {
     return container([
       {type:'Video',id:'studioCamera',source:[{url:video}],width:'100%',height:'100%',autoplay:true,audioTrack:'none',scale:'best-fit',
         onPlay:[setValue('cameraStatus','text',title+' · Live')],
-        onTrackFail:[{...send('cameraFallback',apl('event.errorCode')),sequencer:'cameraFallback'}]},
+        onTrackFail:[setValue('cameraStatus','text','Reconnecting…'),{...send('cameraFallback',apl('event.errorCode')),delay:2000,sequencer:'cameraFallback'}]},
       row([t(title+' · Connecting…',16,{id:'cameraStatus',grow:1}),
         button('Close',send('cameraClose'),c.purple,{width:115,height:38})],{position:'absolute',left:12,right:12,bottom:10,alignItems:'center'})
     ],{width:'100%',height:'100%'});
@@ -729,12 +729,22 @@ async function change(state,args,demo){
     state.cameraError='Echo player '+code+' · '+(status?.phase||'bridge status unavailable');
     if(status)state.cameraError+=' ('+status.playlists+' playlists, '+status.segments+' segments)';
     console.info('Studio Panel Lab camera diagnostic',state.cameraError);
+    if(Date.now()-(state.cameraAttemptAt||0)>20000)state.cameraRetries=0;
+    if(demo||!config.bridge||(state.cameraRetries||0)>=3)return;
+    state.cameraRetries=(state.cameraRetries||0)+1;
+    const live=await getCamera(state).catch(()=>null);
+    if(live?.video){
+      state.cameraUrl=live.video;
+      state.cameraPoster=live.poster||state.cameraPoster;
+      state.cameraAttemptAt=Date.now();
+      state.cameraPlay=true;
+    }
     return;
   }
   if(type==='slides'){state.photoControls=true;state.paused=!state.paused;state.page=2;return;}
   if(type==='cameraClose'){state.cameraPlay=false;state.page=pageOrder(state).includes(0)?0:pageOrder(state)[0];return;}
   if(type==='cameraPlay'){
-    state.page=4;state.cameraPlay=false;state.cameraError='';
+    state.page=4;state.cameraPlay=false;state.cameraError='';state.cameraRetries=0;state.cameraAttemptAt=Date.now();
     if(!demo&&config.bridge){const result=await getCamera(state);state.cameraUrl=result.video;state.cameraPoster=result.poster;}
     state.cameraPlay=Boolean(state.cameraUrl||web(config.camera));
     if(!state.cameraPlay)state.cameraError='Home Assistant returned no camera stream URL';
