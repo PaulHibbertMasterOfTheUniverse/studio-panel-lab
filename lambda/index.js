@@ -638,6 +638,8 @@ function view(state,demo,viewport) {
   return doc;
 }
 function pageFromEvent(request,state){
+  // The fullscreen camera covers the pager; its hidden Room page is not the visible page.
+  if(state.layout && state.page===4)return 4;
   const value=request.components?.studioPages?.value??request.components?.studioPages;
   return Number.isInteger(value)?pageOrder(state)[value]??state.page:state.page;
 }
@@ -1072,6 +1074,17 @@ exports.handler=async envelope=>{
   const interfaces=envelope.context.System.device.supportedInterfaces;
   state.deviceQuery=displayEndpoint.includes('?')?displayEndpoint.slice(displayEndpoint.indexOf('?')):'';
   state.nativeVideo=Object.prototype.hasOwnProperty.call(interfaces,'VideoApp');
+  // A direct page/camera intent can start a new session without a LaunchRequest.
+  // Hydrate its controls before rendering, especially cover position capabilities.
+  if(request.type==='IntentRequest' && !state.layout && !demo && config.bridge){
+    const display=await ha(displayEndpoint,undefined,1300).catch(()=>null);
+    if(!display?.layout)return speech('I could not load this Echo’s saved controls. Please reopen Studio Panel Lab.');
+    state.layout=display.layout;
+    state.playbackTargets=display.playback_targets||null;
+    state.layoutTicket=display.apply_layout||null;
+    state.page=pageOrder(state)[0];
+    await refreshLayoutControls(state);
+  }
   // The broader "run" intent can also capture the more specific routine phrase.
   const routineQuery = intentName === 'RunPanelRoutineIntent'
     ? /^routine\s+(.+)$/i.exec(request.intent.slots?.DeviceQuery?.value?.trim() || '')?.[1]
