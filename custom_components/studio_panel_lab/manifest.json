@@ -1,7 +1,7 @@
 {
   "domain": "studio_panel_lab",
   "name": "Studio Panel Lab",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "dependencies": [
     "http",
     "camera",

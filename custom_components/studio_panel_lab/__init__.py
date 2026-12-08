@@ -25,6 +25,8 @@ from homeassistant.components import websocket_api
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.storage import Store
 
+from .doorbell import DoorbellTakeover
+
 _LOGGER = logging.getLogger(__name__)
 
 DOMAIN = "studio_panel_lab"
@@ -319,7 +321,9 @@ class PanelView(HomeAssistantView):
         fingerprint = request.query.get("device")
         runtime = self.hass.data[DOMAIN]
         sensor = runtime["display_bindings"].get(fingerprint)
-        return runtime["layouts"].get(sensor)
+        layout = runtime["layouts"].get(sensor)
+        doorbell = runtime.get("doorbell")
+        return doorbell.layout(runtime["echo_bindings"].get(fingerprint), layout) if doorbell else layout
 
     def playback_targets(self, request, layout):
         fingerprint = request.query.get("device")
@@ -412,7 +416,9 @@ class PanelView(HomeAssistantView):
             dewarp = bool(match[3])
             if not any(layout.get("camera") == camera_entity and layout.get("camera_rotation", "auto") == rotation
                        and layout.get("camera_dewarp", False) == dewarp
-                       for layout in self.hass.data[DOMAIN]["layouts"].values()):
+                       for layout in self.hass.data[DOMAIN]["layouts"].values()) and not (
+                           self.hass.data[DOMAIN].get("doorbell") and
+                           self.hass.data[DOMAIN]["doorbell"].camera_allowed(camera_entity, rotation, dewarp)):
                 raise web.HTTPNotFound()
             prefix = f"cam-{match[1]}~" + (f"{rotation}~" if match[2] else "")
             if dewarp:
@@ -1170,6 +1176,8 @@ async def async_setup(hass, config):
         schema=vol.Schema({vol.Required("page"): vol.All(vol.Coerce(int), vol.Range(min=1, max=10)),
                            vol.Optional("echo_show"): cv.entity_id}),
     )
+    runtime["doorbell"] = DoorbellTakeover(hass, runtime, sensors, settings)
+    await runtime["doorbell"].setup()
     return True
 
 
