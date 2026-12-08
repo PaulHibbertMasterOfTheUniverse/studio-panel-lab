@@ -501,6 +501,7 @@ function camera(demo, state) {
   if(video && play) {
     return container([
       {type:'Video',id:'studioCamera',source:[{url:video}],width:'100%',height:'100%',autoplay:true,audioTrack:'none',scale:'best-fit',
+        transform:[{scale:Math.max(100,Math.min(200,Number(state.layout?.camera_zoom)||100))/100}],
         onPlay:[setValue('cameraStatus','text',title+' · Live')],
         onTrackFail:[setValue('cameraStatus','text','Reconnecting…'),{...send('cameraFallback',apl('event.errorCode')),delay:2000,sequencer:'cameraFallback'}]},
       row([t(title+' · Connecting…',16,{id:'cameraStatus',grow:1}),
@@ -742,7 +743,12 @@ async function change(state,args,demo){
     return;
   }
   if(type==='slides'){state.photoControls=true;state.paused=!state.paused;state.page=2;return;}
-  if(type==='cameraClose'){state.cameraPlay=false;state.page=pageOrder(state).includes(0)?0:pageOrder(state)[0];return;}
+  if(type==='cameraClose'){
+    state.cameraPlay=false;
+    const back=state.layout?.doorbell_return_page ?? 0;
+    state.page=pageOrder(state).includes(back)?back:pageOrder(state)[0];
+    return;
+  }
   if(type==='cameraPlay'){
     state.page=4;state.cameraPlay=false;state.cameraError='';state.cameraRetries=0;state.cameraAttemptAt=Date.now();
     if(!demo&&config.bridge){const result=await getCamera(state);state.cameraUrl=result.video;state.cameraPoster=result.poster;}
@@ -1301,11 +1307,13 @@ exports.handler=async envelope=>{
         if(next && next.apply_layout===display.apply_layout){
           state.layout=next.layout||null;
           state.playbackTargets=next.playback_targets||null;
-          state.page=pageOrder(state).includes(page)?page:pageOrder(state)[0];
+          const requested=next.page;
+          state.page=requested===4?4:pageOrder(state).includes(requested)?requested:pageOrder(state).includes(page)?page:pageOrder(state)[0];
           state.palette=null;
           state.cameraPlay=false;
           state.cameraError='';
           await refreshLayoutControls(state);
+          state.cameraPlay=state.page===4&&Boolean(state.cameraUrl);
           const doc=view(state,false,envelope.context.Viewport);
           state.layoutTicket=next.apply_layout;
           return {version:'1.0',sessionAttributes:{panel:state},response:{directives:[{
@@ -1416,7 +1424,7 @@ exports.handler=async envelope=>{
         state.layout=display?.layout||null;
         state.playbackTargets=display?.playback_targets||null;
         if(display?.apply_layout)state.layoutTicket=display.apply_layout;
-        if(pageOrder(state).includes(display?.page))state.page=display.page;
+        if(display?.page===4||pageOrder(state).includes(display?.page))state.page=display.page;
         else if(state.layout)state.page=pageOrder(state)[0];
       }
       const [lights,lock,room,media,library,cameraInfo,,spotify,lockCapabilities]=await Promise.all([
@@ -1427,6 +1435,7 @@ exports.handler=async envelope=>{
         room:state.connected,lights:lights.filter(Boolean).length,media:Boolean(media),camera:Boolean(cameraInfo?.video),playlists:library.length
       }));
       state.cameraUrl=cameraInfo?.video;state.cameraPoster=cameraInfo?.poster;
+      if(state.page===4)state.cameraPlay=Boolean(state.cameraUrl);
       setLayoutControlState(state,lights);
       await refreshQuick(state);
       state.locked=lock?.state==='locked'?true:lock?.state==='unlocked'?false:null;
