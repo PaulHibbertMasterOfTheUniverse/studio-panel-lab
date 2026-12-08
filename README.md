@@ -119,6 +119,18 @@ The phrases **“chill out mode,” “sick mode,” “studio mode,”** and **
 
 On a successful Home Assistant routine, the skill refreshes the current dashboard without asking Alexa to listen for a follow-up. Native Alexa handoffs still use their existing command and recovery flow.
 
+### Doorbell takeover
+
+Update the entire Home Assistant integration folder (including `doorbell.py`), `frontend/manager.js`, and the Alexa `lambda/index.js` together. Check the Home Assistant configuration and restart Home Assistant once; deploy the Alexa code and refresh the manager card. Subsequent doorbell settings changes take effect without another restart or skill rebuild.
+
+In **Studio Panel Lab → Doorbell → Configure doorbell takeover**, choose a doorbell trigger, camera, and one or more registered Echo Shows. Set the zoom (100–200%, including 125%), display duration (5–300 seconds), and return dashboard (Room, Mac, or Photos). Each target must have a saved layout with that return page enabled. Camera access requires the existing `allow_camera_snapshot: true` option. Takeover is disabled until an administrator enables it.
+
+A binary sensor or toggle helper triggers when it changes into the configured ringing state (usually `on`). An event entity triggers on each new event timestamp. Startup, unknown/unavailable states, and attribute-only changes do not trigger takeover. Disable your older doorbell automation when enabling this feature so that two routines do not compete for the display.
+
+During takeover, the selected camera and zoom temporarily override the target's camera view. The saved layout and other Echo Shows remain unchanged. Existing rotation and fisheye correction are retained when the selected camera matches the display's normal camera. The display returns after the duration, even when its opening request fails; another ring restarts the timer independently on each selected Echo. Close returns to the chosen dashboard immediately. Saving settings ends any active takeover. Home Assistant must remain running for timed return; restarting it interrupts an active timer.
+
+Settings are stored privately through Home Assistant's storage API, with administrator-only read/write access in the manager. No household entity IDs, camera addresses, or credentials belong in the public repository.
+
 ### Enable Alexa smart-home voice handoff
 
 Update the Home Assistant integration, the skill code and the en-GB interaction model. Rebuild the model and deploy the code in the Alexa developer console. Register the Echo in the Studio Panel Lab manager. Add `allow_voice_smart_home: true` to the existing `studio_panel_lab:` configuration, then check the configuration and restart Home Assistant. Leave this option off if you do not want the skill to send smart-home commands to Alexa.
