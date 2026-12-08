@@ -34,6 +34,7 @@ class StudioPanelLabManager extends HTMLElement {
 
   async perform(action, target, kind, enabled) {
     if (this.pending || !this.home) return;
+    if (action === 'doorbell') { await this.editDoorbell(); return; }
     if (action === 'routines') { await this.editRoutines(); return; }
     if (action === 'layout') { await this.editLayout(target); return; }
     this.pending = true;
@@ -67,6 +68,76 @@ class StudioPanelLabManager extends HTMLElement {
       this.pending = false;
       this.render();
     }
+  }
+
+  async editDoorbell() {
+    if (this.shadowRoot.querySelector('dialog')) return;
+    const dialog = document.createElement('dialog');
+    dialog.innerHTML = `<style>
+      dialog{box-sizing:border-box;width:min(650px,96vw);max-height:88vh;border:1px solid var(--divider-color);
+        background:var(--card-background-color);color:var(--primary-text-color);border-radius:16px;padding:22px}
+      dialog::backdrop{background:#0009} form{display:grid;gap:16px}
+      label{display:grid;gap:6px} .check{display:flex;gap:10px;align-items:center}
+      fieldset{border:1px solid var(--divider-color);border-radius:10px;display:grid;gap:10px}
+      input{font:inherit;padding:8px;color:inherit;background:transparent;border:1px solid var(--divider-color);border-radius:8px}
+      .buttons{display:flex;gap:10px}
+    </style><h1>Doorbell takeover</h1><p>Show a full-screen camera when your doorbell rings, then return to a dashboard page.</p>
+      <p role="status">Loading settings…</p><form hidden>
+      <label class="check"><input name="enabled" type="checkbox"> Enable doorbell takeover</label>
+      <label>Doorbell trigger <select name="trigger"></select></label>
+      <label>Trigger state <input name="trigger_state" value="on" maxlength="64" required></label>
+      <small>For a binary sensor or helper, enter the ringing state (usually on). An event entity triggers on each new event.</small>
+      <label>Camera <select name="camera"></select></label>
+      <fieldset><legend>Target Echo Shows</legend><div class="targets"></div></fieldset>
+      <label>Zoom (%) <input name="zoom" type="number" min="100" max="200" step="1" value="125" required></label>
+      <label>Display duration (seconds) <input name="duration" type="number" min="5" max="300" step="1" value="30" required></label>
+      <label>Return dashboard <select name="return_page">${pages.map((page,i)=>`<option value="${i+1}">${escapeHtml(page)}</option>`).join('')}</select></label>
+      <small>A second ring restarts the timer. Disable any older doorbell takeover automation when switching to these settings.</small>
+      <div class="buttons"><button type="submit">Save settings</button><button class="secondary close" type="button">Close</button></div>
+      </form>`;
+    this.shadowRoot.append(dialog);
+    dialog.addEventListener('close', () => {dialog.remove(); this.render();});
+    dialog.querySelector('.close').onclick = () => dialog.close();
+    dialog.showModal();
+    const status = dialog.querySelector('[role=status]');
+    const form = dialog.querySelector('form');
+    const field = name => form.elements.namedItem(name);
+    const ws = data => this.home.callWS({type:'studio_panel_lab/doorbell', ...data});
+    try {
+      const result = await ws({});
+      const config = result.config;
+      const picker = (name, domains) => {
+        const selected = config[name];
+        const entries = Object.entries(this.home.states).filter(([id]) => domains.includes(id.split('.')[0]));
+        if(selected && !entries.some(([id])=>id===selected)) entries.push([selected,{attributes:{friendly_name:'Unavailable: '+selected}}]);
+        field(name).innerHTML = '<option value="">Choose an entity</option>' + entries
+          .sort(([,a],[,b])=>(a.attributes.friendly_name||'').localeCompare(b.attributes.friendly_name||''))
+          .map(([id,state])=>`<option value="${escapeHtml(id)}">${escapeHtml(state.attributes.friendly_name||id)}</option>`).join('');
+        field(name).value = selected || '';
+      };
+      picker('trigger',['binary_sensor','input_boolean','event']);
+      picker('camera',['camera']);
+      field('enabled').checked = config.enabled;
+      ['trigger_state','zoom','duration','return_page'].forEach(name=>field(name).value=config[name]);
+      dialog.querySelector('.targets').innerHTML = [...new Set([...result.targets,...config.targets])].map(id=>
+        `<label class="check"><input type="checkbox" name="target" value="${escapeHtml(id)}"${config.targets.includes(id)?' checked':''}>
+        ${escapeHtml(this.home.states[id]?.attributes.friendly_name||id)}</label>`).join('') || '<p>Register an Echo Show first.</p>';
+      form.hidden = false;
+      status.textContent = result.camera_allowed ? '' : 'Camera access is disabled in the integration configuration.';
+      form.onsubmit = async event => {
+        event.preventDefault();
+        const save = form.querySelector('[type=submit]');
+        save.disabled = true;
+        try {
+          await ws({config:{enabled:field('enabled').checked, trigger:field('trigger').value||null,
+            trigger_state:field('trigger_state').value.trim(), camera:field('camera').value||null,
+            targets:[...form.querySelectorAll('[name=target]:checked')].map(input=>input.value),
+            zoom:Number(field('zoom').value), duration:Number(field('duration').value), return_page:Number(field('return_page').value)}});
+          status.textContent = 'Doorbell settings saved.';
+        } catch(error) {status.textContent = error?.message || 'Could not save doorbell settings.';}
+        finally {save.disabled = false;}
+      };
+    } catch(error) {status.textContent = error?.message || 'Update the Studio Panel Lab integration to use doorbell settings.';}
   }
 
   async editRoutines() {
@@ -499,6 +570,10 @@ class StudioPanelLabManager extends HTMLElement {
     <ha-card>
       <h1>Studio Panel Lab</h1>
       ${cards || '<p>No display has checked in yet.</p>'}
+      <section>
+        <h2>Doorbell</h2>
+        <button class="secondary" data-action="doorbell"${disabled}>Configure doorbell takeover</button>
+      </section>
       <section>
         <h2>Routines</h2>
         <button class="secondary" data-action="routines"${disabled}>Manage routines</button>
