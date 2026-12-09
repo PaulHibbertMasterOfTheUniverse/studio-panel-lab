@@ -10,6 +10,12 @@ function load(source,env={}){
  const ctx={require,process:{env},exports:{},console,URL,Buffer,setTimeout,clearTimeout};
  vm.createContext(ctx);vm.runInContext(source+'\nexports.testing={loadConnection,config};',ctx);return ctx;
 }
+// The artist line is an intentional addition to the baseline presentation.
+function withoutArtist(value){
+ if(Array.isArray(value))return value.filter(item=>item?.id!=='roomArtist'&&item?.componentId!=='roomArtist').map(withoutArtist);
+ if(value&&typeof value==='object')return Object.fromEntries(Object.entries(value).filter(([key])=>key!=='artist').map(([key,item])=>[key,withoutArtist(item)]));
+ return value;
+}
 const source=fs.readFileSync(path.join(root,'lambda/index.js'),'utf8');
 (async()=>{
  // Public deployment immediately before the hosting migration (keep full git history).
@@ -20,7 +26,7 @@ const source=fs.readFileSync(path.join(root,'lambda/index.js'),'utf8');
  for(const request of requests){
   const e={request,context:{System:{user:{userId:'test-user'},device:{deviceId:'test-device',supportedInterfaces:{'Alexa.Presentation.APL':{}}}},Viewport:{}},session:{attributes:{}}};
   const before=await old.exports.handler(e),after=await current.exports.handler(e);
-  const normalise=x=>JSON.stringify(x).replace(/"startedAt":\d+/g,'"startedAt":0');
+  const normalise=x=>JSON.stringify(withoutArtist(x)).replace(/"startedAt":\d+/g,'"startedAt":0');
   assert.equal(normalise(after),normalise(before),request.type+':'+request.intent?.name);
  }
  // Replay every model intent and the main touch controls against an isolated bridge.
@@ -43,7 +49,8 @@ const source=fs.readFileSync(path.join(root,'lambda/index.js'),'utf8');
   `,ctx);
  }
  const model=JSON.parse(fs.readFileSync(path.join(root,'skill-package/interactionModels/custom/en-GB.json')));
- const fixtures=model.interactionModel.languageModel.intents.map(intent=>({type:'IntentRequest',intent:{name:intent.name,
+ const baselineNames=new Set(JSON.parse(cp.execFileSync('git',['show','6b1aada:skill-package/interactionModels/custom/en-GB.json'],{cwd:root,encoding:'utf8'})).interactionModel.languageModel.intents.map(i=>i.name));
+ const fixtures=model.interactionModel.languageModel.intents.filter(i=>baselineNames.has(i.name)).map(intent=>({type:'IntentRequest',intent:{name:intent.name,
   slots:Object.fromEntries((intent.slots||[]).map(slot=>[slot.name,{name:slot.name,value:slot.name==='Duration'?'PT10S':slot.name==='page'?'room':slot.name==='MusicQuery'?'test music':slot.name==='RoutinePhrase'?'test routine':'test light to 50 percent'}]))}}));
  for(const args of [['light',0,50],['power',2],['coverPosition',1,50],['coverAction',1,'stop_cover'],
   ['pick',0],['reloadPhotos'],['cameraPlay'],['cameraClose'],['navigate',1],['navigate',2],
@@ -55,7 +62,7 @@ const source=fs.readFileSync(path.join(root,'lambda/index.js'),'utf8');
    playbackTargets:{media:'media_player.test',spotify:'Test'},coverCapabilities:[null,{open:true,close:true,position:true,stop:true},null]};
   const results=[];
   for(const ctx of contexts){ctx.callLog.length=0;const reply=await ctx.exports.handler(JSON.parse(JSON.stringify(e)));results.push({reply,calls:ctx.callLog.slice()});}
-  const normalise=x=>JSON.stringify(x).replace(/"(?:startedAt|cameraAttemptAt)":\d+/g,'"time":0');
+  const normalise=x=>JSON.stringify(withoutArtist(x)).replace(/"(?:startedAt|cameraAttemptAt)":\d+/g,'"time":0');
   assert.equal(normalise(results[1]),normalise(results[0]),'Feature parity: '+(request.intent?.name||request.arguments[0]));
  }
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'studio-panel-connection-'));
