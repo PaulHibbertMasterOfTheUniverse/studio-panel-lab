@@ -188,7 +188,15 @@
           ],
           "samples": [
             "turn on {DeviceQuery}",
-            "switch on {DeviceQuery}"
+            "please turn on {DeviceQuery}",
+            "can you turn on {DeviceQuery}",
+            "could you turn on {DeviceQuery}",
+            "would you turn on {DeviceQuery}",
+            "switch on {DeviceQuery}",
+            "please switch on {DeviceQuery}",
+            "can you switch on {DeviceQuery}",
+            "could you switch on {DeviceQuery}",
+            "would you switch on {DeviceQuery}"
           ]
         },
         {
@@ -201,7 +209,15 @@
           ],
           "samples": [
             "turn off {DeviceQuery}",
-            "switch off {DeviceQuery}"
+            "please turn off {DeviceQuery}",
+            "can you turn off {DeviceQuery}",
+            "could you turn off {DeviceQuery}",
+            "would you turn off {DeviceQuery}",
+            "switch off {DeviceQuery}",
+            "please switch off {DeviceQuery}",
+            "can you switch off {DeviceQuery}",
+            "could you switch off {DeviceQuery}",
+            "would you switch off {DeviceQuery}"
           ]
         },
         {
@@ -214,7 +230,35 @@
           ],
           "samples": [
             "set {DeviceQuery}",
-            "adjust brightness for {DeviceQuery}"
+            "please set {DeviceQuery}",
+            "can you set {DeviceQuery}",
+            "could you set {DeviceQuery}",
+            "would you set {DeviceQuery}",
+            "adjust brightness for {DeviceQuery}",
+            "please adjust brightness for {DeviceQuery}",
+            "can you adjust brightness for {DeviceQuery}",
+            "could you adjust brightness for {DeviceQuery}",
+            "would you adjust brightness for {DeviceQuery}",
+            "make {DeviceQuery}",
+            "please make {DeviceQuery}",
+            "can you make {DeviceQuery}",
+            "could you make {DeviceQuery}",
+            "would you make {DeviceQuery}",
+            "change {DeviceQuery}",
+            "please change {DeviceQuery}",
+            "can you change {DeviceQuery}",
+            "could you change {DeviceQuery}",
+            "would you change {DeviceQuery}",
+            "adjust {DeviceQuery}",
+            "please adjust {DeviceQuery}",
+            "can you adjust {DeviceQuery}",
+            "could you adjust {DeviceQuery}",
+            "would you adjust {DeviceQuery}",
+            "put {DeviceQuery}",
+            "please put {DeviceQuery}",
+            "can you put {DeviceQuery}",
+            "could you put {DeviceQuery}",
+            "would you put {DeviceQuery}"
           ]
         },
         {
@@ -226,7 +270,16 @@
             }
           ],
           "samples": [
-            "open {DeviceQuery}"
+            "open {DeviceQuery}",
+            "please open {DeviceQuery}",
+            "can you open {DeviceQuery}",
+            "could you open {DeviceQuery}",
+            "would you open {DeviceQuery}",
+            "pull up {DeviceQuery}",
+            "please pull up {DeviceQuery}",
+            "can you pull up {DeviceQuery}",
+            "could you pull up {DeviceQuery}",
+            "would you pull up {DeviceQuery}"
           ]
         },
         {
@@ -238,7 +291,21 @@
             }
           ],
           "samples": [
-            "close {DeviceQuery}"
+            "close {DeviceQuery}",
+            "please close {DeviceQuery}",
+            "can you close {DeviceQuery}",
+            "could you close {DeviceQuery}",
+            "would you close {DeviceQuery}",
+            "shut {DeviceQuery}",
+            "please shut {DeviceQuery}",
+            "can you shut {DeviceQuery}",
+            "could you shut {DeviceQuery}",
+            "would you shut {DeviceQuery}",
+            "pull down {DeviceQuery}",
+            "please pull down {DeviceQuery}",
+            "can you pull down {DeviceQuery}",
+            "could you pull down {DeviceQuery}",
+            "would you pull down {DeviceQuery}"
           ]
         },
         {
@@ -250,7 +317,11 @@
             }
           ],
           "samples": [
-            "run {DeviceQuery}"
+            "run {DeviceQuery}",
+            "please run {DeviceQuery}",
+            "can you run {DeviceQuery}",
+            "could you run {DeviceQuery}",
+            "would you run {DeviceQuery}"
           ]
         },
         {
@@ -262,7 +333,11 @@
             }
           ],
           "samples": [
-            "start {DeviceQuery}"
+            "start {DeviceQuery}",
+            "please start {DeviceQuery}",
+            "can you start {DeviceQuery}",
+            "could you start {DeviceQuery}",
+            "would you start {DeviceQuery}"
           ]
         },
         {
@@ -274,7 +349,11 @@
             }
           ],
           "samples": [
-            "lock {DeviceQuery}"
+            "lock {DeviceQuery}",
+            "please lock {DeviceQuery}",
+            "can you lock {DeviceQuery}",
+            "could you lock {DeviceQuery}",
+            "would you lock {DeviceQuery}"
           ]
         },
         {
@@ -286,7 +365,10 @@
             }
           ],
           "samples": [
-            "I want {DeviceQuery}"
+            "I want {DeviceQuery}",
+            "I would like {DeviceQuery}",
+            "I'd like {DeviceQuery}",
+            "I need {DeviceQuery}"
           ]
         },
         {
@@ -327,6 +409,244 @@
           "slots": [],
           "samples": [
             "red alert"
+          ]
+        },
+        {
+          "name": "TurnPanelDeviceStateIntent",
+          "slots": [
+            {
+              "name": "DeviceQuery",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "turn {DeviceQuery}",
+            "please turn {DeviceQuery}",
+            "can you turn {DeviceQuery}",
+            "could you turn {DeviceQuery}",
+            "would you turn {DeviceQuery}",
+            "switch {DeviceQuery}",
+            "please switch {DeviceQuery}",
+            "can you switch {DeviceQuery}",
+            "could you switch {DeviceQuery}",
+            "would you switch {DeviceQuery}"
+          ]
+        },
+        {
+          "name": "RaisePanelDeviceIntent",
+          "slots": [
+            {
+              "name": "DeviceQuery",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "raise {DeviceQuery}",
+            "please raise {DeviceQuery}",
+            "can you raise {DeviceQuery}",
+            "could you raise {DeviceQuery}",
+            "would you raise {DeviceQuery}",
+            "lift {DeviceQuery}",
+            "please lift {DeviceQuery}",
+            "can you lift {DeviceQuery}",
+            "could you lift {DeviceQuery}",
+            "would you lift {DeviceQuery}"
+          ]
+        },
+        {
+          "name": "LowerPanelDeviceIntent",
+          "slots": [
+            {
+              "name": "DeviceQuery",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "lower {DeviceQuery}",
+            "please lower {DeviceQuery}",
+            "can you lower {DeviceQuery}",
+            "could you lower {DeviceQuery}",
+            "would you lower {DeviceQuery}"
+          ]
+        },
+        {
+          "name": "IncreasePanelDeviceIntent",
+          "slots": [
+            {
+              "name": "DeviceQuery",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "increase {DeviceQuery}",
+            "please increase {DeviceQuery}",
+            "can you increase {DeviceQuery}",
+            "could you increase {DeviceQuery}",
+            "would you increase {DeviceQuery}",
+            "turn up {DeviceQuery}",
+            "please turn up {DeviceQuery}",
+            "can you turn up {DeviceQuery}",
+            "could you turn up {DeviceQuery}",
+            "would you turn up {DeviceQuery}"
+          ]
+        },
+        {
+          "name": "DecreasePanelDeviceIntent",
+          "slots": [
+            {
+              "name": "DeviceQuery",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "decrease {DeviceQuery}",
+            "please decrease {DeviceQuery}",
+            "can you decrease {DeviceQuery}",
+            "could you decrease {DeviceQuery}",
+            "would you decrease {DeviceQuery}",
+            "reduce {DeviceQuery}",
+            "please reduce {DeviceQuery}",
+            "can you reduce {DeviceQuery}",
+            "could you reduce {DeviceQuery}",
+            "would you reduce {DeviceQuery}",
+            "turn down {DeviceQuery}",
+            "please turn down {DeviceQuery}",
+            "can you turn down {DeviceQuery}",
+            "could you turn down {DeviceQuery}",
+            "would you turn down {DeviceQuery}"
+          ]
+        },
+        {
+          "name": "DimPanelDeviceIntent",
+          "slots": [
+            {
+              "name": "DeviceQuery",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "dim {DeviceQuery}",
+            "please dim {DeviceQuery}",
+            "can you dim {DeviceQuery}",
+            "could you dim {DeviceQuery}",
+            "would you dim {DeviceQuery}"
+          ]
+        },
+        {
+          "name": "BrightenPanelDeviceIntent",
+          "slots": [
+            {
+              "name": "DeviceQuery",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "brighten {DeviceQuery}",
+            "please brighten {DeviceQuery}",
+            "can you brighten {DeviceQuery}",
+            "could you brighten {DeviceQuery}",
+            "would you brighten {DeviceQuery}"
+          ]
+        },
+        {
+          "name": "StopPanelDeviceIntent",
+          "slots": [
+            {
+              "name": "DeviceQuery",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "stop {DeviceQuery}",
+            "please stop {DeviceQuery}",
+            "can you stop {DeviceQuery}",
+            "could you stop {DeviceQuery}",
+            "would you stop {DeviceQuery}"
+          ]
+        },
+        {
+          "name": "PausePanelDeviceIntent",
+          "slots": [
+            {
+              "name": "DeviceQuery",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "pause {DeviceQuery}",
+            "please pause {DeviceQuery}",
+            "can you pause {DeviceQuery}",
+            "could you pause {DeviceQuery}",
+            "would you pause {DeviceQuery}"
+          ]
+        },
+        {
+          "name": "ResumePanelDeviceIntent",
+          "slots": [
+            {
+              "name": "DeviceQuery",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "resume {DeviceQuery}",
+            "please resume {DeviceQuery}",
+            "can you resume {DeviceQuery}",
+            "could you resume {DeviceQuery}",
+            "would you resume {DeviceQuery}"
+          ]
+        },
+        {
+          "name": "ActivatePanelDeviceIntent",
+          "slots": [
+            {
+              "name": "DeviceQuery",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "activate {DeviceQuery}",
+            "please activate {DeviceQuery}",
+            "can you activate {DeviceQuery}",
+            "could you activate {DeviceQuery}",
+            "would you activate {DeviceQuery}",
+            "enable {DeviceQuery}",
+            "please enable {DeviceQuery}",
+            "can you enable {DeviceQuery}",
+            "could you enable {DeviceQuery}",
+            "would you enable {DeviceQuery}"
+          ]
+        },
+        {
+          "name": "DeactivatePanelDeviceIntent",
+          "slots": [
+            {
+              "name": "DeviceQuery",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "deactivate {DeviceQuery}",
+            "please deactivate {DeviceQuery}",
+            "can you deactivate {DeviceQuery}",
+            "could you deactivate {DeviceQuery}",
+            "would you deactivate {DeviceQuery}"
+          ]
+        },
+        {
+          "name": "PowerPanelDeviceIntent",
+          "slots": [
+            {
+              "name": "DeviceQuery",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "power {DeviceQuery}",
+            "please power {DeviceQuery}",
+            "can you power {DeviceQuery}",
+            "could you power {DeviceQuery}",
+            "would you power {DeviceQuery}"
           ]
         }
       ],
