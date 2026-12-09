@@ -53,3 +53,12 @@ The migration was exercised on an existing Home Assistant OS installation using 
 Automated checks cover signature rejection, skill-ID binding, stale/malformed timestamps, raw-body forwarding, complete fragmented JSON/audio responses, request/response-size limits, the audio allowlist, local private settings, all interaction-model intent paths and main touch-control response parity against the pre-migration handler, plus the existing camera-return, slider and doorbell regressions. On the tested installation, bespoke handler logic was retained rather than overwritten with the public baseline.
 
 These checks do not establish a Raspberry Pi performance benchmark or a clean-account installation test. Physical confirmation of every actuator, playback target and permission-dependent feature remains part of the verification checklist above. No claim is made here that the separate YouTube recovery issue is resolved.
+
+
+## Updating voice control and artist text (0.3.2)
+
+This update is independent of the hosting migration. Keep your current endpoint and private connection settings. Update the integration and handler together, then merge the expanded `skill-package/interactionModels/custom/en-GB.json` into your existing model, preserving private shortcut intents. Save and build the model. Home Assistant hosted users update/restart the Skill Host app; Lambda users deploy the handler. Check the integration configuration and restart Home Assistant after updating its files. Reopen the dashboard to load the artist line.
+
+The existing layout manager, stored settings, registration, routines, chime preferences, doorbell settings and recovery blueprint have not changed. Review [VOICE-CONTROL.md](VOICE-CONTROL.md) for the opt-in setting and examples.
+
+Validation includes baseline intent/touch-response parity (apart from the intentional artist addition), camera return and fresh-session cover sliders, 38 voice phrase variants, voice handoff restrictions, artist metadata/live updates, skill-host authentication and fragmented response forwarding, plus 17 Python checks covering the bridge and doorbell. These are automated regression checks; they do not certify every physical device or combination of third-party integrations. The new voice model also passed Amazon recognition checks on the existing private skill. YouTube playback/paused/home-screen detection remains unresolved and this release does not change it.
