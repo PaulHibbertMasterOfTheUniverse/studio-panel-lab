@@ -1,0 +1,65 @@
+"""Exercise the forwarding boundary with actual HTTP requests and an isolated backend."""
+import ast
+from pathlib import Path
+import unittest
+from aiohttp import web, ClientSession
+from aiohttp.test_utils import TestServer, TestClient
+
+source = ast.parse((Path(__file__).parents[1] / 'custom_components/studio_panel_lab/skill_host.py').read_text())
+source.body = [n for n in source.body if not (isinstance(n, ast.ImportFrom) and n.module.startswith('homeassistant'))]
+namespace = {'HomeAssistantView': object}
+exec(compile(source, 'skill_host.py', 'exec'), namespace)
+
+
+class SkillHostTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.received = []
+        async def ask(request):
+            self.received.append((await request.read(), dict(request.headers)))
+            return web.json_response({'version': '1.0'})
+        async def audio(request):
+            return web.Response(body=b'clip', content_type='audio/mpeg')
+        app = web.Application()
+        app.router.add_post('/ask', ask)
+        app.router.add_get('/media/padd_3.mp3', audio)
+        self.backend = TestServer(app)
+        await self.backend.start_server()
+        self.session = ClientSession()
+        namespace['async_get_clientsession'] = lambda hass: self.session
+        self.view = namespace['SkillHostView'](None, str(self.backend.make_url('')).rstrip('/'))
+        self.audio = namespace['SkillSoundView'](None, str(self.backend.make_url('')).rstrip('/'))
+        app = web.Application(client_max_size=2 * 1024 * 1024)
+        app.router.add_post('/alexa', self.view.post)
+        async def serve_audio(request):
+            return await self.audio.get(request, request.match_info['filename'])
+        app.router.add_get('/audio/{filename}', serve_audio)
+        self.client = TestClient(TestServer(app))
+        await self.client.start_server()
+
+    async def asyncTearDown(self):
+        await self.client.close()
+        await self.session.close()
+        await self.backend.close()
+
+    async def test_signature_headers_and_body_are_preserved(self):
+        raw = b'{ "request": {"type":"LaunchRequest"} }'
+        response = await self.client.post('/alexa', data=raw, headers={
+            'SignatureCertChainUrl': 'https://s3.amazonaws.com/echo.api/test.pem',
+            'Signature-256': 'signature', 'Authorization': 'Never forward HA browser credentials'})
+        self.assertEqual(response.status, 200)
+        self.assertEqual(self.received[0][0], raw)
+        self.assertEqual(self.received[0][1]['Signature-256'], 'signature')
+        self.assertNotIn('Authorization', self.received[0][1])
+
+    async def test_unsigned_and_oversized_requests_never_reach_backend(self):
+        self.assertEqual((await self.client.post('/alexa', data=b'{}')).status, 401)
+        response = await self.client.post('/alexa', data=b'x' * (1024 * 1024 + 1), headers={
+            'SignatureCertChainUrl': 'https://s3.amazonaws.com/echo.api/test.pem', 'Signature-256': 'signature'})
+        self.assertEqual(response.status, 413)
+        self.assertEqual(self.received, [])
+
+    async def test_audio_allowlist_and_internal_url_validation(self):
+        self.assertEqual((await self.client.get('/audio/padd_3.mp3')).status, 200)
+        self.assertEqual((await self.client.get('/audio/private-connection.json')).status, 404)
+        for url in ['https://example.org', 'http://user:password@host', 'http://host/private', 'http://host?key=secret']:
+            with self.assertRaises(ValueError): namespace['SkillHostView'](None, url)
