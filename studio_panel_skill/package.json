@@ -1,0 +1,1 @@
+{"name":"studio-panel-lab-host","version":"0.3.0","private":true,"engines":{"node":">=22"},"dependencies":{"ask-sdk-express-adapter":"2.14.0"}}

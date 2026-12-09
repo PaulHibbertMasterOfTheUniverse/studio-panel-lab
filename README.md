@@ -2,11 +2,12 @@
 
 A native Echo Show dashboard for Home Assistant. Use your own private Alexa development skill to control selected lights, switches and covers, run Home Assistant scripts, open a camera and browse Spotify playlists. You can register more than one Echo and customise each display separately.
 
-This repository is the **manual setup baseline**. Start with one Echo and one light. The Alexa Developer Console import still needs a clean-account test. The QR pairing trial is a separate project and does not form part of these instructions.
+This repository is the **manual setup baseline**. Start with one Echo and one light. The new-account enrolment workflow still needs a clean-account test. The QR pairing trial is a separate project and does not form part of these instructions.
 
 | What to install | Where it is |
 | --- | --- |
 | Alexa skill | `skill-package/` and `lambda/` |
+| Home Assistant skill host | `studio_panel_skill/` |
 | Home Assistant integration | `custom_components/studio_panel_lab/` |
 | Home Assistant manager card | `frontend/manager.js` |
 | Per-Echo recovery | `home_assistant/blueprints/display_recovery.yaml` |
@@ -37,13 +38,15 @@ type: custom:studio-panel-lab-manager
 default_echo: media_player.your_echo_show
 ```
 
-## 2. Import the Alexa skill and connect it
+## 2. Host the Alexa skill on Home Assistant
 
-1. Sign in to the [Alexa Developer Console](https://developer.amazon.com/alexa/console/ask). Create a **Custom**, **Alexa-hosted (Node.js)** skill with **English (UK)** as its primary language. Choose **Import skill** and paste this repository’s HTTPS clone URL ending in `.git`. Follow [Amazon’s Git import instructions](https://developer.amazon.com/en-GB/docs/alexa/hosted-skills/alexa-hosted-skills-git-import.html) if the labels differ.
-2. In **Build → Interfaces**, enable **Alexa Presentation Language** if it is off. Save the interface and build the interaction model. Deploy the code if needed. In **Test**, choose **Development** if testing is off.
-3. On the Echo Show say **Alexa, open Studio Panel Lab**. The demo opens before the bridge is connected. In the skill’s CloudWatch logs, find **Studio Panel Lab enrolment fingerprint** and copy the 64-character value from your own launch.
-4. On the developer console’s **Code** page, open **S3 Storage**. In the skill’s regional bucket, upload a private file at the exact object path `Media/studio-panel-lab/private-connection.json`. Use the template below and fill it in locally. The key must match the key in Home Assistant.
-5. Reopen the skill. In the Home Assistant manager choose the Echo and its discovered display, then select **Register**. Register the default Echo first. Under **Edit layout**, select your light and save. Select **Reopen on this Echo**.
+Existing Alexa-hosted installations should follow [MIGRATION.md](MIGRATION.md), keeping their existing skill and model. New installations use the **Studio Panel Lab Skill Host** Home Assistant OS app and an HTTPS endpoint, rather than creating an Alexa-hosted skill. No separate AWS account is required.
+
+1. In the Alexa Developer Console, create a Custom skill with English (UK), choose your own hosting, and keep its skill ID. Import `skill-package/interactionModels/custom/en-GB.json` in the interaction model JSON editor. Enable APL, build the model, enable the Timers permission if you use timers, and turn on Development testing.
+2. Install and configure the Home Assistant app using the [migration guide's installation steps](MIGRATION.md#install-the-local-skill-host). Set its `skill_id` to your skill ID.
+3. Create a private `private-connection.json` in the app configuration folder. Use the same random key as the Home Assistant integration, your public HTTPS Home Assistant address, and your Alexa owner fingerprint. For first-time enrolment, initially set `ownerFingerprint` to an empty string, launch the skill to display its demo, copy your own enrolment fingerprint from the app log into that field, and restart the app. Never place this file under `www` or in GitHub.
+4. Set the skill's HTTPS endpoint to your public Home Assistant URL followed by `/api/studio_panel_lab/alexa`, with the matching certificate type. Save the endpoint. The integration and app must be running before Alexa can call it.
+5. Say “Alexa, open Studio Panel Lab” on each Echo, register its discovered display in the manager, and save its layout. Existing users keep their registered displays and layouts.
 
 ```json
 {
@@ -53,7 +56,7 @@ default_echo: media_player.your_echo_show
 }
 ```
 
-Keep this file private in your skill bucket. Do not paste it into a ChatGPT conversation or commit it to a repository.
+For a new installation, the enrolment fingerprint is logged when the handler receives your first launch before a valid connection is loaded. Existing users should retain the value from their private connection file. The initial enrolment workflow must be checked on a clean account; the migration guide is the route for already paired installations.
 
 ## Recovery
 
@@ -68,7 +71,7 @@ Import `home_assistant/blueprints/display_recovery.yaml` into Home Assistant. Cr
 - **Spotify.** Install SpotifyPlus and set `spotify_entity` in the Home Assistant block and `spotifyEntity` in the private connection file. Registered displays use the per-display targets below. The legacy `spotify_device` / `spotifyDevice` and `media_entity` / `mediaEntity` settings still apply when no display is registered for the request. Restart Home Assistant after changing the integration settings.
 - **Playback and volume per display.** In Studio Panel Lab Manager, open the Echo’s **Edit layout** and find **Playback and volume**. Both controls default to that Echo Show. Select separate media players for Spotify playback and the volume slider if needed. If the selected player has a different Spotify Connect name, enter that name or device ID in the override field. Save the layout and choose **Reopen on this Echo**.
 - **Spotify transport.** Album artwork follows the active Spotify Plus track, even if it started outside the dashboard. Play resumes the session on the display’s configured Spotify speaker. The volume slider controls the separately configured volume speaker. Say “shuffle” followed by a playlist name, “next song”, “previous song”, “pause”, “play”, or “stop the music”. When the configured speaker is playing Spotify, voice pause and track skips can go straight to Spotify Plus. Other players use the Alexa relay.
-- **Custom acknowledgement sounds.** Upload the four MP3s from `media/` to the regional S3 bucket’s `Media/` folder, then add `"customAcknowledgements": true` to your private connection JSON. Playback and volume use `padd_3.mp3`, lights use `scrshow.mp3`, blinds and curtains use `input_ok_4.mp3`, and routines use `processing3.mp3`. The existing per-display acknowledgement toggles still apply. For the wake tone, select the Echo in the Alexa app and enable **Sound → Request Sounds → Start of Request**.
+- **Custom acknowledgement sounds.** The Home Assistant app bundles the four MP3s from `media/`. Add `"customAcknowledgements": true` to your private connection JSON and restart the skill host. Playback and volume use `padd_3.mp3`, lights use `scrshow.mp3`, blinds and curtains use `input_ok_4.mp3`, and routines use `processing3.mp3`. The existing per-display acknowledgement toggles still apply. For the wake tone, select the Echo in the Alexa app and enable **Sound → Request Sounds → Start of Request**.
 - **Photos.** For already-hosted photos, the private file can take a `photos` array of HTTPS image URLs the Echo can load. An existing compatible private photo service can instead use `photo_service_url` and `photo_key` on the Home Assistant side. That service must implement the existing authenticated `/settings` and `/photo` API. The NAS provider itself is a separate deployment and is not included here.
 
 The stock bridge only exposes explicitly configured controls and media entities. It does not ship a household-specific door lock, scene or NAS configuration. This package covers the native Alexa setup. The separate Silk website setup is outside this repository baseline.
@@ -76,7 +79,7 @@ The stock bridge only exposes explicitly configured controls and media entities.
 ## Troubleshooting
 
 - **Skill absent or Alexa Home opens:** check the Amazon account, skill invocation name and Echo language. Use **Test → Development** and confirm that the matching locale was built.
-- **Demo works but no display is discovered:** check the exact S3 path, the Alexa fingerprint, key and HTTPS address. Look for connection errors in the skill logs and Home Assistant logs.
+- **Demo works but no display is discovered:** check the app’s private connection file, the Alexa fingerprint, key and HTTPS address. Look for connection errors in the skill logs and Home Assistant logs.
 - **Dashboard closes:** check the matching display sensor and the watchdog’s Home Assistant Activity entries. Disable an older automation that reopens a competing dashboard on the same Echo while testing this one.
 
 ## Voice controls
