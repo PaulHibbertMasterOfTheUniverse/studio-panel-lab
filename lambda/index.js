@@ -39,13 +39,11 @@ const config = {
 const connectionObject = 'Media/studio-panel-lab/private-connection.json';
 let connectionLoad;
 async function loadConnection() {
-  if (!env.S3_PERSISTENCE_BUCKET && !env.PANEL_CONNECTION_FILE) return;
+  if (!env.S3_PERSISTENCE_BUCKET) return;
   if (!connectionLoad) {
-    const readConnection = env.PANEL_CONNECTION_FILE
-      ? require('node:fs').promises.readFile(env.PANEL_CONNECTION_FILE).then(Body=>({Body}))
-      : new (require('aws-sdk').S3)({region:env.S3_PERSISTENCE_REGION,httpOptions:{timeout:1500},maxRetries:0})
-        .getObject({Bucket:env.S3_PERSISTENCE_BUCKET,Key:connectionObject}).promise();
-    connectionLoad = readConnection
+    const AWS = require('aws-sdk');
+    const storage = new AWS.S3({region:env.S3_PERSISTENCE_REGION,httpOptions:{timeout:1500},maxRetries:0});
+    connectionLoad = storage.getObject({Bucket:env.S3_PERSISTENCE_BUCKET,Key:connectionObject}).promise()
       .then(({Body})=>{
         const privateConfig=JSON.parse(Body.toString());
         if(!web(privateConfig.base)||!/^[a-f0-9]{64}$/.test(privateConfig.key)||!(/^[a-f0-9]{64}$/.test(privateConfig.ownerFingerprint)||privateConfig.owner))throw Error('Invalid connection');
@@ -1502,14 +1500,8 @@ exports.handler = async envelope => {
   const reply = await handleBeforeCustomAcknowledgements(envelope);
   const speech = reply?.response?.outputSpeech;
   const sound = /<audio\s+src="soundbank:\/\/[^"<>]+"\s*\/>/;
-  if (!config.customAcknowledgements || speech?.type !== 'SSML' || !sound.test(speech.ssml || '') || (!process.env.S3_PERSISTENCE_BUCKET && !env.PANEL_MEDIA_BASE)) return reply;
+  if (!config.customAcknowledgements || speech?.type !== 'SSML' || !sound.test(speech.ssml || '') || !process.env.S3_PERSISTENCE_BUCKET) return reply;
   try {
-    if (env.PANEL_MEDIA_BASE) {
-      const url = web(env.PANEL_MEDIA_BASE + acknowledgementFile(envelope.request?.intent));
-      if (!url) throw Error('Invalid local audio URL');
-      reply.response.outputSpeech = {...speech,ssml:speech.ssml.replace(sound,'<audio src="'+url.replace(/&/g,'&amp;').replace(/"/g,'&quot;')+'"/>')};
-      return reply;
-    }
     if (!acknowledgementStorage) {
       const AWS = require('aws-sdk');
       acknowledgementStorage = new AWS.S3({signatureVersion:'v4', region:process.env.S3_PERSISTENCE_REGION});
