@@ -13,6 +13,12 @@ This repository is the **manual setup baseline**. Start with one Echo and one li
 | Per-Echo recovery | `home_assistant/blueprints/display_recovery.yaml` |
 | Guided setup | [INSTALL-WITH-CHATGPT.md](INSTALL-WITH-CHATGPT.md) |
 
+## Update 0.3.2
+
+This update adds broader Alexa smart-home command wording and an artist line below the Spotify song title. Existing dashboard settings, layouts, permissions, routines and recovery behaviour are retained. The YouTube recovery issue remains unresolved.
+
+Update the integration and Skill Host app (or Lambda handler), and merge/rebuild the English UK interaction model to receive the additional phrases. Preserve any private shortcut intents when merging. See [VOICE-CONTROL.md](VOICE-CONTROL.md) for setup and supported wording. No re-pairing or layout reset is required.
+
 ## What you need
 
 - A running Home Assistant installation and an Echo Show. Use the same Amazon account for the Echo and the Alexa Developer Console.
@@ -136,10 +142,10 @@ Settings are stored privately through Home Assistant's storage API, with adminis
 
 ### Enable Alexa smart-home voice handoff
 
-Update the Home Assistant integration, the skill code and the en-GB interaction model. Rebuild the model and deploy the code in the Alexa developer console. Register the Echo in the Studio Panel Lab manager. Add `allow_voice_smart_home: true` to the existing `studio_panel_lab:` configuration, then check the configuration and restart Home Assistant. Leave this option off if you do not want the skill to send smart-home commands to Alexa.
+Update the Home Assistant integration, the skill handler and the en-GB interaction model together. Rebuild the model in the Alexa developer console. For Home Assistant hosting, update and restart the Studio Panel Lab Skill Host app; for existing Lambda hosting, deploy the updated handler there. Register the Echo in the Studio Panel Lab manager. Add `allow_voice_smart_home: true` to the existing `studio_panel_lab:` configuration, then check the configuration and restart Home Assistant. Leave this option off if you do not want the skill to send smart-home commands to Alexa.
 
 Try “Alexa, open the dining room curtains,” “Alexa, turn on the kitchen lights,” or “Alexa, set the bedroom lights to 50 percent.” Use the device, group or routine name that Alexa recognises. When Alexa discovers a newly exposed Home Assistant device, it is available to the handoff for supported commands without editing the skill. If it is missing from Alexa, say “Alexa, discover new devices.”
 
 The handoff sends supported commands through the registered Echo's Alexa Media Player connection. Alexa resolves the target and executes the command. The dashboard briefly closes and Home Assistant requests that it reopen on that Echo three seconds after dispatch. Unlocking and disarming are excluded from the handoff.
 
-The skill handles the voice commands configured in its interaction model. For other Alexa requests, exit the skill first or use the separate Silk dashboard setup.
+See [Voice control through Alexa](VOICE-CONTROL.md) for supported wording, acknowledgement behaviour and limits. Devices already available to the same Alexa account do not need dashboard tiles or a household-specific list in the skill. The skill handles the voice commands configured in its interaction model. For other Alexa requests, exit the skill first or use the separate Silk dashboard setup.

@@ -688,6 +688,8 @@ class PanelView(HomeAssistantView):
         if not isinstance(verb, str) or verb not in {
             "open", "close", "turn on", "turn off", "set", "run", "start", "lock",
             "volume up on", "volume down on",
+            "raise", "lower", "increase", "decrease", "dim", "brighten",
+            "stop", "pause", "resume", "activate",
         }:
             raise web.HTTPBadRequest()
         if not isinstance(target, str) or not 1 <= len(target) <= 120:

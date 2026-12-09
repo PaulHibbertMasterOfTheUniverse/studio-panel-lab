@@ -176,6 +176,7 @@ async function refreshArtwork(state,liveReply){
   if(/^[A-Za-z0-9]{1,40}$/.test(playback.item?.id||''))state.trackId=playback.item.id;
   setAlbumArt(state,playback.item);
   if(playback.item?.name)state.track=playback.item.name;
+  state.artist=(playback.item?.artists||[]).map(artist=>artist.name).filter(Boolean).join(', ');
   if(typeof playback.is_playing==='boolean')state.playing=playback.is_playing;
   if(!state.playbackTargets && Number.isFinite(playback.device.volume_percent))state.volume=bounded(playback.device.volume_percent);
   return true;
@@ -188,6 +189,7 @@ function setSpotifyState(state,result){
   if(!['playing','buffering','paused','idle','standby','off'].includes(result.state))return false;
   state.playing=['playing','buffering'].includes(result.state);
   if(attrs.media_title)state.track=attrs.media_title;
+  state.artist=attrs.media_artist||'';
   const track=String(attrs.media_content_id||'').match(/^spotify:track:([A-Za-z0-9]{1,40})$/);
   if(track)state.trackId=track[1];
   if(web(attrs.entity_picture)){
@@ -218,6 +220,7 @@ async function syncSpeaker(state, live=false){
     if (image || (identity && identity !== state.spotifyArtworkIdentity)) state.artwork = image || '';
     if (identity) state.spotifyArtworkIdentity = identity;
     state.spotifyArtworkTitle = title;
+    state.artist = item ? (item.artists||[]).map(artist=>artist.name).filter(Boolean).join(', ') : (attrs?.media_artist||'');
     const destination = spotifyTarget(state);
     const source = active?.device?.name || spotify?.attributes?.source;
     const onDestination = !destination || active?.device?.id === destination
@@ -229,6 +232,7 @@ async function syncSpeaker(state, live=false){
   if(!usesSpotify&&['playing','buffering','paused','idle','standby','off'].includes(speaker?.state)){
     state.playing=['playing','buffering'].includes(speaker.state);
     if(speaker.attributes?.media_title)state.track=speaker.attributes.media_title;
+    state.artist=speaker.attributes?.media_artist||'';
   }
 }
 const isTransportPlaying = state => state.spotifyPlaying ?? state.playing;
@@ -236,6 +240,7 @@ const playbackLabel = state => typeof isTransportPlaying(state)==='boolean'?(isT
 function speakerCommands(state){
   const commands=[
     setValue('roomTrack','text',safe(state.spotifyArtworkTitle||state.track||'Spotify')),
+    setValue('roomArtist','text',safe(state.artist||'')),
     setValue('roomPlaying','text',typeof isTransportPlaying(state)==='boolean'?(isTransportPlaying(state)?'Playing':'Paused'):''),
     ...['roomTransport'].flatMap(id=>[
       setValue(id+'-label','text',playbackLabel(state)),setValue(id,'buttonPlaying',isTransportPlaying(state)===true),setValue(id,'accessibilityLabel',playbackLabel(state))
@@ -389,7 +394,7 @@ function room(state, demo, gap) {
             onFail:[setValue('roomCoverPlaceholder','display','normal'),{...send('coverFailed'),sequencer:'coverDiagnostics'}]}),
           container([center('Spotify')],{id:'roomCoverPlaceholder',position:'absolute',left:0,top:0,width:'100%',height:'100%',display:cover?'none':'normal'})
         ],{width:'100%',height:'100%'}),c.card,{width:'100%',height:'100%'})},
-      container([t(isTransportPlaying(state)?'Playing':'Paused',12,{id:'roomPlaying',color:c.gold}),t(safe(mediaLabel),19,{id:'roomTrack',fontWeight:'bold',maxLines:5})],
+      container([t(isTransportPlaying(state)?'Playing':'Paused',12,{id:'roomPlaying',color:c.gold}),t(safe(mediaLabel),19,{id:'roomTrack',fontWeight:'bold',maxLines:5}),t(safe(state.artist||''),15,{id:'roomArtist',color:c.soft,maxLines:3})],
         {width:0,grow:1,spacing:gap}),
       volumeTrack
     ],{width:'100%',height:0,grow:1,spacing:gap});
@@ -989,19 +994,55 @@ const studioRoutineShortcuts = new Map(Object.entries({
 const alexaSmartHomeActions = new Map([
   ['OpenPanelDeviceIntent', 'open'], ['ClosePanelDeviceIntent', 'close'],
   ['TurnPanelDeviceOnIntent', 'turn on'], ['TurnPanelDeviceOffIntent', 'turn off'],
+  ['TurnPanelDeviceStateIntent', 'turn'], ['PowerPanelDeviceIntent', 'power'],
   ['SetPanelBrightnessIntent', 'set'], ['RunPanelRoutineIntent', 'run'],
-  ['StartPanelDeviceIntent', 'start'], ['LockPanelDeviceIntent', 'lock']
+  ['StartPanelDeviceIntent', 'start'], ['LockPanelDeviceIntent', 'lock'],
+  ['RaisePanelDeviceIntent', 'raise'], ['LowerPanelDeviceIntent', 'lower'],
+  ['IncreasePanelDeviceIntent', 'increase'], ['DecreasePanelDeviceIntent', 'decrease'],
+  ['DimPanelDeviceIntent', 'dim'], ['BrightenPanelDeviceIntent', 'brighten'],
+  ['StopPanelDeviceIntent', 'stop'], ['PausePanelDeviceIntent', 'pause'],
+  ['ResumePanelDeviceIntent', 'resume'], ['ActivatePanelDeviceIntent', 'activate'],
+  ['DeactivatePanelDeviceIntent', 'turn off']
 ]);
 
 function alexaSmartHomeRequest(intent) {
-  const query = intent.slots?.DeviceQuery?.value;
-  if (typeof query !== 'string' || !query.trim()) return null;
+  const raw = intent.slots?.DeviceQuery?.value;
+  if (typeof raw !== 'string' || raw.length > 160) return null;
+  let query = raw.trim().replace(/^(?:please\s+)+|(?:\s+please)+$/gi, '').trim()
+    .replace(/°\s*([cf])\b/gi, (_,unit)=>' degrees '+(unit.toLowerCase()==='c'?'celsius':'fahrenheit'))
+    .replace(/°/g,' degrees').replace(/(\d+(?:\.\d+)?)\s*%/g,'$1 percent').replace(/\s+/g,' ');
+  if (!query) return null;
+  let verb = alexaSmartHomeActions.get(intent.name);
   if (intent.name === 'WantPanelActionIntent') {
-    const match = /^(.+?)\s+to\s+(open|close|turn on|turn off|start)$/i.exec(query.trim());
-    return match ? { verb: match[2].toLowerCase(), target: match[1] } : null;
+    query = query.replace(/^to\s+/i,'');
+    const desired = /^(.+?)\s+(?:(?:to be|to)\s+)?(turned on|turned off|switched on|switched off|open|closed|close|on|off|turn on|turn off|start|stop|pause|resume|locked|lock)$/i.exec(query);
+    const aliases = {'turned on':'turn on','switched on':'turn on',on:'turn on',
+      'turned off':'turn off','switched off':'turn off',off:'turn off',closed:'close',locked:'lock'};
+    if (desired) return {verb:aliases[desired[2].toLowerCase()] || desired[2].toLowerCase(),target:desired[1].trim()};
+    const leading = /^(turn on|turn off|switch on|switch off|open|close|start|stop|pause|resume|lock|set|raise|lower|dim|brighten|increase|decrease|activate|run)\s+(.+)$/i.exec(query);
+    if (!leading) return null;
+    return {verb:leading[1].toLowerCase().replace(/^switch /,'turn '),target:leading[2].trim()};
   }
-  const verb = alexaSmartHomeActions.get(intent.name);
-  return verb ? { verb, target: query.trim() } : null;
+  if (!verb) return null;
+  // Phrase slots keep device names open-ended; Alexa resolves its own device catalogue.
+  if (verb === 'turn' || verb === 'set' || verb === 'power') {
+    const suffix = /^(.+?)\s+(on|off|up|down)$/i.exec(query);
+    const prefix = /^(on|off|up|down)\s+(.+)$/i.exec(query);
+    const direction = (suffix?.[2] || prefix?.[1] || '').toLowerCase();
+    if (direction) return {verb:(verb === 'power' ? {on:'turn on',off:'turn off',up:'turn on',down:'turn off'} : {on:'turn on',off:'turn off',up:'increase',down:'decrease'})[direction],target:(suffix?.[1] || prefix?.[2]).trim()};
+    if (verb === 'power') return null;
+    if (verb === 'turn') {
+      const setting = /^(.+?)\s+to\s+(.+)$/i.exec(query);
+      if (!setting) return null;
+      verb = 'set';
+    }
+  }
+  if (verb === 'set') {
+    // “Make the lamp red” and “set the lamp to red” share the native set command.
+    const value = /^(.+?)\s+(red|green|blue|white|warm white|cool white|yellow|orange|purple|pink|cyan|magenta|daylight|(?:[0-9]+(?:\.[0-9]+)?|(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|point|minus)(?:[ -](?:one|two|three|four|five|six|seven|eight|nine|ten|hundred|point|zero))*) (?:percent|per cent|degrees|celsius|fahrenheit))$/i.exec(query);
+    if (value && !/\s+to\s+/i.test(query)) query = value[1] + ' to ' + value[2];
+  }
+  return {verb,target:query};
 }
 
 async function controlPanelDevice(intent, deviceQuery) {
@@ -1456,6 +1497,7 @@ exports.handler=async envelope=>{
       state.locked=lock?.state==='locked'?true:lock?.state==='unlocked'?false:null;
       state.allowUnlock=lockCapabilities?.unlock===true;
       state.roomOn=room?.state==='on';state.track=state.track||media?.attributes?.media_title||'';
+      if(!state.artist)state.artist=media?.attributes?.media_artist||'';
       if(!spotify)state.playing=media?['playing','buffering'].includes(media.state):null;
       if(Number.isFinite(media?.attributes?.volume_level))state.volume=bounded(media.attributes.volume_level*100);
       state.library=library;
