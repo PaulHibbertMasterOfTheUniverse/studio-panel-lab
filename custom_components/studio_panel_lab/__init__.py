@@ -26,6 +26,7 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.storage import Store
 
 from .doorbell import DoorbellTakeover
+from .skill_host import SkillHostView, SkillSoundView
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -1071,6 +1072,8 @@ async def async_setup(hass, config):
     layout_lock = asyncio.Lock()
     websocket_api.async_register_command(hass, manage_layout)
     panel_view = PanelView(hass, ("Bearer " + token).encode(), photo_key, settings)
+    hass.http.register_view(SkillHostView(hass, settings.get("skill_host_url", "http://local-studio-panel-skill:8080")))
+    hass.http.register_view(SkillSoundView(hass, settings.get("skill_host_url", "http://local-studio-panel-skill:8080")))
     hass.http.register_view(panel_view)
     chime_store = Store(hass, 1, f"{DOMAIN}.chimes")
     saved_chimes = await chime_store.async_load()
