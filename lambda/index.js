@@ -106,6 +106,17 @@ function ha(path, data, timeout=3300) {
     req.on('error',reject);req.end(body||undefined);
   });
 }
+async function renewCameraPreview(state,visibility,page){
+  if(visibility!=='foreground'||page!==0||state.page===4||!state.cameraUrl)return [];
+  const expiry=Number(/[?&]expires=(\d+)/.exec(state.cameraUrl)?.[1])*1000;
+  if(!expiry||expiry-Date.now()>120000||Date.now()-(state.cameraPreviewRenewAttemptAt||0)<30000)return [];
+  state.cameraPreviewRenewAttemptAt=Date.now();
+  const live=await getCamera(state).catch(()=>null);
+  if(!live?.video)return [];
+  state.cameraUrl=live.video;
+  state.cameraPoster=live.poster||state.cameraPoster;
+  return [{type:'PlayMedia',componentId:'x16Preview',audioTrack:'none',source:[{url:live.video}]}];
+}
 async function getCamera(state){
   const result=await ha('/api/camera/x16'+(state?.deviceQuery||''));
   return {video:mediaUrl(result.path),poster:mediaUrl(result.poster)};
@@ -1407,6 +1418,7 @@ exports.handler=async envelope=>{
         }
       }
       const commands=pageOrder(state).includes(0)?[...speakerCommands(state),...quickCommands(state)]:[];
+      commands.push(...await renewCameraPreview(state,visibility,page));
       if (visibility === 'foreground' && page === 0 && Array.isArray(state.levels)) {
         commands.push(...await refreshLightMeters(state));
       }

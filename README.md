@@ -13,6 +13,12 @@ This repository is the **manual setup baseline**. Start with one Echo and one li
 | Per-Echo recovery | `home_assistant/blueprints/display_recovery.yaml` |
 | Guided setup | [INSTALL-WITH-CHATGPT.md](INSTALL-WITH-CHATGPT.md) |
 
+## Update 0.3.3
+
+The camera preview now renews its signed stream link before its 15-minute expiry, so it can keep playing while the Room dashboard stays open. Renewal runs only for the visible Room preview; full-screen camera playback and background apps keep their existing behaviour. Failed renewal requests retry with a delay.
+
+Update and restart the Skill Host app, or replace the Lambda handler if you use that route. No integration update, Alexa model rebuild, re-pairing or layout reset is required for this fix. The local Echo preview stayed live for at least 45 minutes after installation; automated checks cover link renewal, retry delays and page isolation. The separate YouTube recovery issue remains unresolved.
+
 ## Update 0.3.2
 
 This update adds broader Alexa smart-home command wording and an artist line below the Spotify song title. Existing dashboard settings, layouts, permissions, routines and recovery behaviour are retained. The YouTube recovery issue remains unresolved.
