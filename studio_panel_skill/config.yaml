@@ -1,5 +1,5 @@
 name: Studio Panel Lab Skill Host
-version: "0.3.3"
+version: "0.3.4"
 slug: studio_panel_skill
 description: Host your private Studio Panel Lab Alexa skill alongside Home Assistant
 url: https://github.com/PaulHibbertMasterOfTheUniverse/studio-panel-lab

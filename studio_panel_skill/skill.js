@@ -1095,6 +1095,20 @@ async function controlPanelDevice(intent, deviceQuery) {
   return display.voice_device_chime === false ? null : '';
 }
 
+// Direct HA commands retain the visual skill session; Alexa relays must close it.
+function directSmartHomeReply(envelope, state, result) {
+  const response = {};
+  if (state && envelope.context?.System?.device?.supportedInterfaces?.['Alexa.Presentation.APL']) {
+    response.directives = [{type:'Alexa.Presentation.APL.RenderDocument', token:'studio-panel-lab',
+      document:view(state, false, envelope.context.Viewport), datasources:{}}];
+  }
+  if (result.error) response.outputSpeech = {type:'PlainText', text:result.error};
+  else if (result.chime !== false) response.outputSpeech = {
+    type:'SSML', ssml:'<speak><audio src="soundbank://soundlibrary/ui/gameshow/amzn_ui_sfx_gameshow_tally_positive_01"/></speak>'
+  };
+  return {version:'1.0', sessionAttributes:{...(envelope.session?.attributes || {}), ...(state ? {panel:state} : {})}, response};
+}
+
 exports.handler=async envelope=>{
   const request=envelope.request||{};
   if(request.type==='SessionEndedRequest')return {version:'1.0',response:{}};
@@ -1178,6 +1192,8 @@ exports.handler=async envelope=>{
       if (target) {
         if (demo || !config.bridge || !state.deviceQuery) return speech('Register this Echo in Studio Panel Lab first.');
         const queued = await ha('/api/voice/smart_home' + state.deviceQuery, {verb: 'volume ' + direction + ' on', target});
+        if (queued?.provider === 'home_assistant') return directSmartHomeReply(envelope, state, queued);
+        if (queued?.error) return speech(queued.error);
         const response = {shouldEndSession:true};
         if (queued?.chime !== false) {
           response.outputSpeech = {
@@ -1206,6 +1222,8 @@ exports.handler=async envelope=>{
     if (!demo && config.bridge && state.deviceQuery) {
       try {
         const queued = await ha('/api/voice/smart_home' + state.deviceQuery, command);
+        if (queued?.provider === 'home_assistant') return directSmartHomeReply(envelope, state, queued);
+        if (queued?.error) return speech(queued.error);
         return {
           version: '1.0',
           response: {
