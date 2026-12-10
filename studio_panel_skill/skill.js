@@ -1112,7 +1112,8 @@ function directSmartHomeReply(envelope, state, result) {
 exports.handler=async envelope=>{
   const request=envelope.request||{};
   if(request.type==='SessionEndedRequest')return {version:'1.0',response:{}};
-  const intentName = request.type === 'IntentRequest' ? request.intent?.name : undefined;
+  let intentName = request.type === 'IntentRequest' ? request.intent?.name : undefined;
+  if(['AMAZON.CancelIntent','AMAZON.StopIntent'].includes(intentName)&&envelope.session?.attributes?.panel?.cameraPlay){request.intent={...request.intent,name:'OpenPanelDashboardIntent'};intentName='OpenPanelDashboardIntent';}
   if (intentName === 'AMAZON.CancelIntent') {
     if (envelope.context?.['Alexa.Presentation.APL']?.token !== 'studio-panel-lab') {
       return {version:'1.0', response:{shouldEndSession:true}};
@@ -1534,8 +1535,8 @@ exports.handler=async envelope=>{
     }
     if(request.type==='IntentRequest'){
       const intent=request.intent?.name;
-      if(intent==='OpenPageIntent'){state.palette=null;const requested=pick(request.intent.slots?.page?.value);if(pageOrder(state).includes(requested)||requested===3||requested===4)state.page=requested;if(state.page===4)await change(state,['cameraPlay'],demo);}
-      if(intent==='AMAZON.NavigateHomeIntent')state.page=pageOrder(state)[0];
+      if(intent==='OpenPageIntent'||intent==='OpenPanelCameraIntent'){state.palette=null;const requested=intent==='OpenPanelCameraIntent'?4:pick(request.intent.slots?.page?.value);if(pageOrder(state).includes(requested)||requested===3||requested===4){state.page=requested;if(requested!==4&&state.cameraPlay)state.cameraPlay=false;}if(state.page===4)await change(state,['cameraPlay'],demo);}
+      if(intent==='AMAZON.NavigateHomeIntent'||intent==='OpenPanelDashboardIntent'){state.palette=null;state.cameraPlay=false;state.page=0;}
       if(intent==='AMAZON.HelpIntent')state.message='Swipe left or right, or say show room, mac, photos, spotify or camera.';
     }
     if(request.type==='Alexa.Presentation.APL.UserEvent'){
