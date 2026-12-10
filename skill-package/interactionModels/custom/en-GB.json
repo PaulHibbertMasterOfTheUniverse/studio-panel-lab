@@ -648,6 +648,22 @@
             "could you power {DeviceQuery}",
             "would you power {DeviceQuery}"
           ]
+        },
+        {
+          "name": "PlayYouTubeIntent",
+          "slots": [
+            {
+              "name": "VideoQuery",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "youtube play {VideoQuery}",
+            "youtube search for {VideoQuery}",
+            "search youtube for {VideoQuery}",
+            "play {VideoQuery} on youtube",
+            "watch {VideoQuery} on youtube"
+          ]
         }
       ],
       "types": []
