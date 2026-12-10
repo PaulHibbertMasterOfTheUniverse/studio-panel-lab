@@ -80,5 +80,35 @@ function find(value,id){
     'A fresh page intent must hydrate blind position controls before rendering Room');
   assert.equal(fresh.sessionAttributes.panel.levels[1],84);
   assert.ok(find(fresh.response.directives[0].document,'coverPosition-1'),'Blind position slider is visible');
-  console.log('Passed zoom, camera return handshake, saved layout and fresh-session blind slider checks.');
+  const model=JSON.parse(fs.readFileSync(require('node:path').join(__dirname,'../skill-package/interactionModels/custom/en-GB.json')));
+  const aliases=model.interactionModel.languageModel.intents.find(i=>i.name==='OpenPanelCameraIntent');
+  assert.deepEqual(aliases.samples,['camera','doorbell camera','show camera','show doorbell camera']);
+  context.cameraRequests=[];
+  vm.runInContext(`
+    ha=async(path,data)=>{
+      if(path.startsWith('/api/display/lab'))return {layout:{pages:[1,2],controls:[],scripts:[],camera:'camera.test',camera_zoom:125}};
+      if(path.startsWith('/api/camera/x16')){cameraRequests.push(path);return {path:'/api/studio_panel_lab/media/live.m3u8'};}
+      return {};
+    };
+  `,context);
+  for(const deviceId of ['test-show-a','test-show-b']){
+    const reply=await context.exports.handler({request:{type:'IntentRequest',intent:{name:'OpenPanelCameraIntent'}},
+      context:{System:{user:{userId:'test-owner'},device:{deviceId,supportedInterfaces:{'Alexa.Presentation.APL':{},VideoApp:{}}}},Viewport:{}},
+      session:{attributes:{}}});
+    assert.equal(reply.sessionAttributes.panel.page,4);
+    assert.equal(reply.sessionAttributes.panel.cameraPlay,true);
+    assert.equal(reply.response.directives[0].type,'Alexa.Presentation.APL.RenderDocument');
+    assert.equal(find(reply.response.directives[0].document,'studioCamera').transform[0].scale,1.25);
+    for(const intent of [{name:'OpenPanelDashboardIntent'},{name:'AMAZON.CancelIntent'},{name:'AMAZON.StopIntent'},{name:'AMAZON.NavigateHomeIntent'},{name:'OpenPageIntent',slots:{page:{value:'room'}}}]){
+      const closed=await context.exports.handler({request:{type:'IntentRequest',intent},
+        context:{System:{user:{userId:'test-owner'},device:{deviceId,supportedInterfaces:{'Alexa.Presentation.APL':{}}}},Viewport:{}},
+        session:{attributes:{panel:reply.sessionAttributes.panel}}});
+      assert.equal(closed.sessionAttributes.panel.page,0);
+      assert.equal(closed.sessionAttributes.panel.cameraPlay,false);
+      assert.equal(find(closed.response.directives[0].document,'studioCamera'),undefined);
+    }
+    const hash=require('node:crypto').createHash('sha256').update(deviceId).digest('hex');
+    assert.equal(context.cameraRequests.at(-1),'/api/camera/x16?device='+hash);
+  }
+  console.log('Passed camera zoom/return, fresh sliders, singular aliases and addressed-Show isolation checks.');
 })().catch(error=>{console.error(error);process.exitCode=1;});
