@@ -1654,3 +1654,20 @@ exports.handler = async envelope => {
     }]}};
   }catch(error){console.warn('External YouTube launch failed',error.status||error.name);return speech('I could not open YouTube. Please try again.');}
 };
+
+// External video launch must not replay when Alexa remounts its saved screen.
+function oneShotYouTubeLaunch(reply){
+ const directives=reply?.response?.directives;
+ if(!Array.isArray(directives))return reply;
+ for(let i=0;i<directives.length;i++){
+  const render=directives[i];
+  if(render.type!=='Alexa.Presentation.APL.RenderDocument'||render.token!=='studio-panel-youtube'||!Array.isArray(render.document?.onMount))continue;
+  const commands=render.document.onMount.filter(command=>command.type==='OpenURL');
+  if(!commands.length)continue;
+  render.document.onMount=render.document.onMount.filter(command=>command.type!=='OpenURL');
+  directives.splice(++i,0,{type:'Alexa.Presentation.APL.ExecuteCommands',token:render.token,commands});
+ }
+ return reply;
+}
+const handleBeforeOneShotYouTube=exports.handler;
+exports.handler=async envelope=>oneShotYouTubeLaunch(await handleBeforeOneShotYouTube(envelope));
