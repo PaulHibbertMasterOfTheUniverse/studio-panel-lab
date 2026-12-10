@@ -25,6 +25,7 @@ from homeassistant.components import websocket_api
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.storage import Store
 
+from .direct_voice import async_setup_voice, execute as execute_direct_voice
 from .doorbell import DoorbellTakeover
 from .skill_host import SkillHostView, SkillSoundView
 
@@ -699,6 +700,14 @@ class PanelView(HomeAssistantView):
             raise web.HTTPBadRequest()
         if re.search(r"\b(?:and then|after that|unlock|disarm)\b", target, re.IGNORECASE):
             raise web.HTTPBadRequest()
+        voice_settings = self.hass.data[DOMAIN].get("voice_control", {})
+        if voice_settings.get("provider") == "home_assistant":
+            try:
+                entity_id = await execute_direct_voice(self.hass, voice_settings, verb, target)
+            except (ValueError, HomeAssistantError) as exc:
+                return self.json({"queued": False, "error": str(exc), "provider": "home_assistant", "chime": False})
+            return self.json({"queued": True, "provider": "home_assistant", "entity_id": entity_id,
+                              "chime": display_chimes(self.hass.data[DOMAIN], echo)["smart_home"]})
         is_volume = verb in {"volume up on", "volume down on"}
         self.hass.async_create_task(self.relay_alexa_command(
             echo, f"{verb} {target}", reopen_dashboard=True,
@@ -905,6 +914,7 @@ async def async_setup(hass, config):
     if not isinstance(photo_key, str) or not re.fullmatch(r"[a-f0-9]{64}", photo_key):
         photo_key = ""
     runtime = hass.data.setdefault(DOMAIN, {})
+    await async_setup_voice(hass, runtime)
     echo_entity = settings.get("echo_entity")
     store = Store(hass, 1, f"{DOMAIN}.displays")
     saved_displays = await store.async_load()
