@@ -6,7 +6,7 @@ vm.runInContext(`Object.assign(config,{owner:'owner',bridge:true});loadConnectio
 const e=(name,slots={})=>({request:{type:'IntentRequest',intent:{name,slots}},context:{System:{user:{userId:'owner'},device:{deviceId:'device',supportedInterfaces:{'Alexa.Presentation.APL':{}}}}},session:{attributes:{}}});
 (async()=>{
 for(const [name,slots,query] of [['OpenYouTubeIntent',{},''],['PlayYouTubeIntent',{VideoQuery:{value:'Bluey'}},'Bluey'],['PlayPanelMusicIntent',{MusicQuery:{value:'Bluey on YouTube'}},'Bluey']]){
- const r=await ctx.exports.handler(e(name,slots));assert.equal(calls.at(-1).data.query,query);assert.equal(r.response.shouldEndSession,true);assert.equal(r.response.directives[0].document.onMount[0].type,'OpenURL');
+ const r=await ctx.exports.handler(e(name,slots));assert.equal(calls.at(-1).data.query,query);assert.equal(r.response.shouldEndSession,true);assert.equal(r.response.directives[0].document.onMount.length,0);assert.equal(r.response.directives[1].type,'Alexa.Presentation.APL.ExecuteCommands');assert.equal(r.response.directives[1].commands[0].type,'OpenURL');const count=r.response.directives.length;ctx.testReply=r;vm.runInContext('oneShotYouTubeLaunch(testReply)',ctx);assert.equal(r.response.directives.length,count);
 }
 const launch=e();launch.request={type:'LaunchRequest'};calls.length=0;await ctx.exports.handler(launch);assert.equal(calls[0].data.action,'return');
 let bad=e('OpenYouTubeIntent');bad.context.System.user.userId='other';calls.length=0;assert((await ctx.exports.handler(bad)).response.outputSpeech.text.includes('Register'));assert.equal(calls.length,0);

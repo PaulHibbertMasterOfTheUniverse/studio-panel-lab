@@ -22,7 +22,7 @@ const source=fs.readFileSync(path.join(root,'lambda/index.js'),'utf8');
  const old=load(cp.execFileSync('git',['show','6b1aada:lambda/index.js'],{cwd:root,encoding:'utf8'}));
  const current=load(source);
  const requests=[{type:'LaunchRequest'},{type:'SessionEndedRequest'},
-  ...['OpenYouTubeIntent','AMAZON.CancelIntent','OpenPageIntent'].map(name=>({type:'IntentRequest',intent:{name,slots:{Page:{value:'photos'}}}}))];
+  ...['AMAZON.CancelIntent','OpenPageIntent'].map(name=>({type:'IntentRequest',intent:{name,slots:{Page:{value:'photos'}}}}))];
  for(const request of requests){
   const e={request,context:{System:{user:{userId:'test-user'},device:{deviceId:'test-device',supportedInterfaces:{'Alexa.Presentation.APL':{}}}},Viewport:{}},session:{attributes:{}}};
   const before=await old.exports.handler(e),after=await current.exports.handler(e);
