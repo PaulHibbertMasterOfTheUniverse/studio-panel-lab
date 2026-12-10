@@ -735,6 +735,9 @@ class PanelView(HomeAssistantView):
             return
         if reopen_dashboard:
             await asyncio.sleep(reopen_delay)
+            youtube = self.hass.data[DOMAIN].get("youtube")
+            if youtube and youtube.active(echo):
+                return
             try:
                 await self.hass.services.async_call(
                     "media_player", "play_media",
@@ -749,6 +752,24 @@ class PanelView(HomeAssistantView):
 
     async def post(self, request, kind, name, action=None):
         self.authenticate(request)
+        if action is None and kind == "voice" and name == "youtube":
+            runtime = self.hass.data[DOMAIN]
+            echo = runtime["echo_bindings"].get(request.query.get("device"))
+            if not echo:
+                raise web.HTTPForbidden()
+            if request.content_type != "application/json" or not 0 < (request.content_length or 0) <= 768:
+                raise web.HTTPBadRequest()
+            try:
+                data = await request.json()
+                if isinstance(data, dict) and data == {"action":"return"}:
+                    result = await runtime["youtube"].manual_return(echo)
+                elif isinstance(data, dict) and set(data) == {"query"}:
+                    result = await runtime["youtube"].start(echo, data["query"])
+                else:
+                    raise ValueError()
+            except (ValueError, TypeError) as exc:
+                raise web.HTTPBadRequest() from exc
+            return self.json(result)
         if action is None and kind == "voice" and name == "routine":
             runtime = self.hass.data[DOMAIN]
             echo = runtime["echo_bindings"].get(request.query.get("device"))
@@ -936,6 +957,9 @@ async def async_setup(hass, config):
         layout_requests={},
         layouts={},
     )
+    from .youtube import YoutubeSessions
+    runtime["youtube"] = YoutubeSessions(hass, runtime)
+    await runtime["youtube"].setup()
     layout_store = Store(hass, 1, f"{DOMAIN}.layouts")
     layouts = runtime["layouts"]
     stored_layouts = await layout_store.async_load()

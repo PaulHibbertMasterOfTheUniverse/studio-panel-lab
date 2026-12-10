@@ -125,6 +125,9 @@ class DoorbellTakeover:
             _LOGGER.warning("Doorbell takeover skipped: check saved settings and display layouts")
             return
         for echo in self.config["targets"]:
+            youtube = self.runtime.get("youtube")
+            if youtube and youtube.active(echo):
+                continue
             previous = self.tasks.get(echo)
             if previous:
                 previous.cancel()
@@ -160,6 +163,9 @@ class DoorbellTakeover:
 
     async def finish(self, echo):
         config = self.active.pop(echo, None)
+        youtube = self.runtime.get("youtube")
+        if youtube and youtube.active(echo):
+            return
         if not config or echo not in self.sensors:
             return
         page = config["return_page"]
