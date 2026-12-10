@@ -13,6 +13,12 @@ This repository is the **manual setup baseline**. Start with one Echo and one li
 | Per-Echo recovery | `home_assistant/blueprints/display_recovery.yaml` |
 | Guided setup | [INSTALL-WITH-CHATGPT.md](INSTALL-WITH-CHATGPT.md) |
 
+## Update 0.3.6 — camera voice commands
+
+With Studio Panel Lab open, say “camera”, “doorbell camera”, “show camera”, or “show doorbell camera” to open the configured camera full-screen on the Echo Show you address. “Dashboard”, “home”, “exit”, and “close camera” return to Room. Existing plural “cameras” Alexa routines are left unchanged. Outside the skill, say “Alexa, ask Studio Panel Lab to show camera”.
+
+Existing users must update both the Home Assistant skill app and the Alexa interaction model, then build the model. Keep any personal intents when adding `OpenPanelCameraIntent` and `OpenPanelDashboardIntent` from the supplied model. This update does not require changing saved display settings or routines.
+
 ## Update 0.3.5
 
 This release also prevents the saved YouTube launch screen from automatically replaying a video when Alexa rebuilds it. Doorbell takeover takes priority over an external-video hold, then returns to the configured dashboard. A brief Alexa home-screen transition can occur while the skill reopens. Full-screen doorbell takeover was physically confirmed on the Dining Room Echo; both Echos subsequently reported Room. The cause of the earlier unsolicited video incidents has not been conclusively reproduced.
