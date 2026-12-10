@@ -1598,3 +1598,76 @@ exports.handler = async envelope => {
   }
   return reply;
 };
+
+function youtubeRequest(intent) {
+  const name=intent?.name;
+  if(name==='OpenYouTubeIntent')return {query:''};
+  if(name==='PlayYouTubeIntent'){
+    const query=String(intent.slots?.VideoQuery?.value||'').trim().replace(/\s+on\s+youtube\s*$/i,'');
+    return query && query.length<=100 ? {query}:null;
+  }
+  if(name==='PlayPanelMusicIntent' || name==='MusicRelayTestIntent'){
+    const raw=String(intent.slots?.MusicQuery?.value||'').trim();
+    const match=/^(.+?)\s+on\s+youtube\s*$/i.exec(raw);
+    return match && match[1].length<=100 ? {query:match[1]}:null;
+  }
+  return null;
+}
+const handleBeforeExternalYouTube = exports.handler;
+exports.handler = async envelope => {
+  const request=envelope.request;
+  if(request?.type==='LaunchRequest'){
+    try{
+      await loadConnection();
+      const system=envelope.context?.System;
+      const user=system?.user?.userId,device=system?.device?.deviceId;
+      const owner=typeof user==='string' && user && (config.owner===user || config.ownerFingerprint===createHash('sha256').update(user).digest('hex'));
+      if(owner && config.bridge && device){
+        await ha('/api/voice/youtube?device='+createHash('sha256').update(device).digest('hex'),{action:'return'});
+      }
+    }catch(error){console.warn('YouTube explicit dashboard return could not be confirmed',error.status||error.name);}
+    return handleBeforeExternalYouTube(envelope);
+  }
+  const youtube=request?.type==='IntentRequest' ? youtubeRequest(request.intent):null;
+  if(!youtube)return handleBeforeExternalYouTube(envelope);
+  if(!envelope.context?.System?.device?.supportedInterfaces?.['Alexa.Presentation.APL'])return speech('Open Studio Panel Lab on an Echo Show.');
+  await loadConnection();
+  const system=envelope.context?.System;
+  const user=system?.user?.userId;
+  const device=system?.device?.deviceId;
+  const owner=typeof user==='string' && user && (config.owner===user || config.ownerFingerprint===createHash('sha256').update(user).digest('hex'));
+  if(!owner || !config.bridge || !device){
+    if(!youtube.query && !config.bridge)return openYouTube();
+    return speech('Register this Echo in Studio Panel Lab first.');
+  }
+  try{
+    const fingerprint=createHash('sha256').update(device).digest('hex');
+    const launched=await ha('/api/voice/youtube?device='+fingerprint,{query:youtube.query},6500);
+    const url=new URL(launched.url);
+    if(url.protocol!=='https:' || url.hostname!=='www.youtube.com' || !['/','/watch'].includes(url.pathname))throw Error('Invalid YouTube destination');
+    const open={type:'OpenURL',source:url.href,onFail:[setValue('youtubeLaunchStatus','text','Could not open YouTube. Tap Open YouTube to retry.')]};
+    return {version:'1.0',response:{shouldEndSession:true,directives:[{
+      type:'Alexa.Presentation.APL.RenderDocument',token:'studio-panel-youtube',
+      document:{type:'APL',version:'1.8',theme:'dark',onMount:[open],mainTemplate:{items:[
+        container([t('Opening YouTube…',28,{id:'youtubeLaunchStatus'}),button('Open YouTube',open,c.purple,{width:180,height:48})],{width:'100%',height:'100%',alignItems:'center',justifyContent:'center'})
+      ]}},datasources:{}
+    }]}};
+  }catch(error){console.warn('External YouTube launch failed',error.status||error.name);return speech('I could not open YouTube. Please try again.');}
+};
+
+// External video launch must not replay when Alexa remounts its saved screen.
+function oneShotYouTubeLaunch(reply){
+ const directives=reply?.response?.directives;
+ if(!Array.isArray(directives))return reply;
+ for(let i=0;i<directives.length;i++){
+  const render=directives[i];
+  if(render.type!=='Alexa.Presentation.APL.RenderDocument'||render.token!=='studio-panel-youtube'||!Array.isArray(render.document?.onMount))continue;
+  const commands=render.document.onMount.filter(command=>command.type==='OpenURL');
+  if(!commands.length)continue;
+  render.document.onMount=render.document.onMount.filter(command=>command.type!=='OpenURL');
+  directives.splice(++i,0,{type:'Alexa.Presentation.APL.ExecuteCommands',token:render.token,commands});
+ }
+ return reply;
+}
+const handleBeforeOneShotYouTube=exports.handler;
+exports.handler=async envelope=>oneShotYouTubeLaunch(await handleBeforeOneShotYouTube(envelope));

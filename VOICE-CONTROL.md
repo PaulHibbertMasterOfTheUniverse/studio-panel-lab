@@ -53,3 +53,7 @@ Successful direct commands retain the visual skill session and play the configur
 ## Targeted speaker volume in direct mode
 
 For “volume down on the dot” or another named speaker, select that speaker’s Home Assistant media_player entity in Smart-home voice control and add any spoken aliases you use, including “the dot” if appropriate. The Alexa exposure import alone may omit Echo speakers, even when Alexa can control them natively. Targeted volume uses the selected speaker; untargeted “volume down” uses the display’s configured playback speaker. Confirm that the target speaker’s reported volume changes. This configuration does not change Spotify or other music handoffs.
+
+## External YouTube
+
+Say “YouTube play Bluey” or “play Bluey on YouTube”. See [YouTube setup](YOUTUBE.md) for manual dashboard-return routines and optional presence-based return. Spotify and other music commands retain their existing route.

@@ -141,6 +141,9 @@ class DoorbellTakeover:
     async def run(self, echo, config, previous=None):
         if previous:
             await asyncio.gather(previous, return_exceptions=True)
+        youtube = self.runtime.get("youtube")
+        if youtube and youtube.active(echo):
+            await youtube.manual_return(echo)
         self.refresh(echo, 4)
         try:
             # A launch request uses our temporary layout and the APL camera player.
@@ -160,6 +163,9 @@ class DoorbellTakeover:
 
     async def finish(self, echo):
         config = self.active.pop(echo, None)
+        youtube = self.runtime.get("youtube")
+        if youtube and youtube.active(echo):
+            return
         if not config or echo not in self.sensors:
             return
         page = config["return_page"]

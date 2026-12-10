@@ -80,6 +80,24 @@ class DoorbellTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(effective['camera_rotation'],'90')
         self.assertTrue(effective['camera_dewarp'])
 
+    async def test_doorbell_preempts_youtube_and_still_returns(self):
+        held = {'active': True}
+        async def release(echo):
+            self.assertEqual(echo, 'media_player.echo')
+            held['active'] = False
+        youtube = SimpleNamespace(active=lambda echo:held['active'], manual_return=AsyncMock(side_effect=release))
+        self.runtime['youtube'] = youtube
+        async def service(*args, **kwargs):
+            self.assertFalse(held['active'], 'Release the video hold before requesting the camera')
+        self.hass.services.async_call.side_effect = service
+        config = dict(self.config, duration=0)
+        self.door.active['media_player.echo'] = config
+        await self.door.run('media_player.echo', config)
+        youtube.manual_return.assert_awaited_once_with('media_player.echo')
+        self.assertFalse(self.door.active)
+        self.assertEqual(self.runtime['page_requests']['sensor.panel'][0], 0)
+        self.assertEqual(self.hass.services.async_call.call_args.args[:2], ('studio_panel_lab', 'show_page'))
+
     async def test_ring_returns_after_open_failure(self):
         self.hass.services.async_call.side_effect=[HomeAssistantError(),None]
         config=dict(self.config,duration=0)
