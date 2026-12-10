@@ -13,6 +13,10 @@ This repository is the **manual setup baseline**. Start with one Echo and one li
 | Per-Echo recovery | `home_assistant/blueprints/display_recovery.yaml` |
 | Guided setup | [INSTALL-WITH-CHATGPT.md](INSTALL-WITH-CHATGPT.md) |
 
+## Update 0.3.5
+
+YouTube can open externally by title: “YouTube play Bluey” or “play Bluey on YouTube”. The public default holds YouTube open until you explicitly reopen Studio Panel Lab. Update the integration, skill handler, interaction model and recovery blueprint together. We recommend Alexa routines for “dashboard home” and “exit” with the custom action “open Studio Panel Lab”. See [YouTube setup and return controls](YOUTUBE.md). Optional room-presence return uses your own sensors; no household sensors are assumed or bundled.
+
 ## Update 0.3.4
 
 Smart-home voice commands can now use Home Assistant directly or retain the Alexa relay. Open **Smart-home voice control** in the manager to choose the provider, select entities, import the Home Assistant Alexa exposure list, and add aliases. Alexa remains the default for existing installations. Direct mode never forwards failed or ambiguous commands to Alexa.
