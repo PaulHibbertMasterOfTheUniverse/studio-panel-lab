@@ -26,3 +26,9 @@ Configure optional presence return in `/config/studio_panel_lab_youtube.json`, u
 ```
 
 List every room presence sensor that must be clear. Omit a room from this file to retain manual return for that Echo. `recovery` is the existing display-recovery automation, which is temporarily disabled during YouTube and restored only if it was previously enabled. The updated recovery blueprint also checks the persistent hold sensor. Other automations that reopen the skill must use the same hold condition.
+
+## Doorbell priority and replay prevention
+
+A configured doorbell takeover interrupts the external-video hold on its target Echo only. After the camera duration, it returns to the configured dashboard instead of resuming the old video. Other Echo sessions remain independent. The launch command is sent once with a fresh request; restoring the saved launch screen does not automatically open its old video. The on-screen Open YouTube button remains available for an intentional retry.
+
+Named launch routing, destination validation, session persistence, optional vacancy timing, manual return and doorbell priority have automated coverage. Actual autoplay is controlled by the Echo browser and may require a tap. The unsolicited playback report led to a replay safeguard, but its exact device-side trigger has not been conclusively reproduced.

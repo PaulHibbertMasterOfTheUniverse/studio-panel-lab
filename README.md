@@ -15,6 +15,8 @@ This repository is the **manual setup baseline**. Start with one Echo and one li
 
 ## Update 0.3.5
 
+This release also prevents the saved YouTube launch screen from automatically replaying a video when Alexa rebuilds it. Doorbell takeover takes priority over an external-video hold, then returns to the configured dashboard. A brief Alexa home-screen transition can occur while the skill reopens. Full-screen doorbell takeover was physically confirmed on the Dining Room Echo; both Echos subsequently reported Room. The cause of the earlier unsolicited video incidents has not been conclusively reproduced.
+
 YouTube can open externally by title: “YouTube play Bluey” or “play Bluey on YouTube”. The public default holds YouTube open until you explicitly reopen Studio Panel Lab. Update the integration, skill handler, interaction model and recovery blueprint together. We recommend Alexa routines for “dashboard home” and “exit” with the custom action “open Studio Panel Lab”. See [YouTube setup and return controls](YOUTUBE.md). Optional room-presence return uses your own sensors; no household sensors are assumed or bundled.
 
 ## Update 0.3.4
