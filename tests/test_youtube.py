@@ -37,6 +37,26 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         self.hass.async_add_executor_job.side_effect=ValueError('no results')
         with self.assertRaises(ValueError):await self.x.start(self.echo,'missing')
         self.assertFalse(self.x.active(self.echo));self.hass.services.async_call.assert_not_awaited()
+class RestartTests(Tests):
+    async def test_restored_hold_starts_fresh_observation_interval(self):
+        import tempfile,json
+        from unittest.mock import Mock
+        with tempfile.TemporaryDirectory() as folder:
+            p=Path(folder)/'youtube.json'
+            p.write_text(json.dumps(self.x.config))
+            self.hass.config=types.SimpleNamespace(path=lambda name:str(p))
+            self.hass.bus=types.SimpleNamespace(async_listen_once=Mock())
+            self.hass.async_add_executor_job=AsyncMock(side_effect=lambda fn,*args:fn(*args))
+            self.x.store.async_load.return_value={self.echo:{'query':'Saved video','resume_recovery':True}}
+            await self.x.setup()
+            self.assertTrue(self.x.active(self.echo))
+            self.assertNotIn(self.echo,self.x.clear_since)
+            await self.x.started(None)
+            self.assertLess(time.monotonic()-self.x.clear_since[self.echo],1)
+            await self.x.tick(None)
+            self.assertTrue(self.x.active(self.echo))
+            self.hass.services.async_call.assert_awaited_with('automation','turn_off',{'entity_id':'automation.recovery','stop_actions':True},blocking=True)
+
 class SearchTests(unittest.TestCase):
     def page(self,items):
         import json
