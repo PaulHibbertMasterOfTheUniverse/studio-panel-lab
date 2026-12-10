@@ -35,6 +35,7 @@ class StudioPanelLabManager extends HTMLElement {
   async perform(action, target, kind, enabled) {
     if (this.pending || !this.home) return;
     if (action === 'doorbell') { await this.editDoorbell(); return; }
+    if (action === 'voice') { await this.editVoiceControl(); return; }
     if (action === 'routines') { await this.editRoutines(); return; }
     if (action === 'layout') { await this.editLayout(target); return; }
     this.pending = true;
@@ -68,6 +69,55 @@ class StudioPanelLabManager extends HTMLElement {
       this.pending = false;
       this.render();
     }
+  }
+
+  async editVoiceControl() {
+    if (this.shadowRoot.querySelector('dialog')) return;
+    const dialog = document.createElement('dialog');
+    dialog.innerHTML = `<style>dialog{width:min(760px,94vw);max-height:88vh;box-sizing:border-box;background:var(--card-background-color);color:var(--primary-text-color);border:1px solid var(--divider-color);border-radius:14px;padding:20px}dialog::backdrop{background:#0009}.list{max-height:45vh;overflow:auto}.entity[hidden]{display:none!important}.entity{display:grid;grid-template-columns:24px 1fr;gap:6px;padding:8px;border-bottom:1px solid var(--divider-color)}.entity input.aliases{grid-column:2}input,select,button{font:inherit;padding:7px}input.aliases{width:95%;background:transparent;color:inherit}button{margin:6px}small{display:block}</style>
+      <h2>Smart-home voice control</h2><p>Choose Home Assistant to control selected entities directly, or Alexa to use your existing Alexa devices and commands.</p>
+      <label>Provider <select class="provider"><option value="alexa">Alexa</option><option value="home_assistant">Home Assistant directly</option></select></label>
+      <p>Direct mode only controls selected entities. Unsupported or ambiguous commands fail without falling back to Alexa. Unlocking and disarming are excluded.</p>
+      <button class="import" type="button">Add entities exposed to Alexa</button><button class="none" type="button">Clear selection</button>
+      <label>Search entities <input class="search" type="search"></label><p class="count"></p><div class="list"></div>
+      <p role="status">Loading…</p><button class="save" type="button">Save</button><button class="close" type="button">Close</button>`;
+    this.shadowRoot.append(dialog);
+    dialog.addEventListener('close', () => {dialog.remove(); this.render();});
+    dialog.querySelector('.close').onclick = () => dialog.close();
+    dialog.showModal();
+    const status = dialog.querySelector('[role=status]');
+    try {
+      const settings = await this.home.callWS({type:'studio_panel_lab/voice_control'});
+      const selected = new Set(settings.entities);
+      dialog.querySelector('.provider').value = settings.provider;
+      const rows = Object.entries(this.home.states).sort(([a,x],[b,y]) => (x.attributes.friendly_name||a).localeCompare(y.attributes.friendly_name||b));
+      dialog.querySelector('.list').innerHTML = rows.map(([id,state])=>`<label class="entity" data-id="${escapeHtml(id)}"><input class="selected" type="checkbox"${selected.has(id)?' checked':''}><span>${escapeHtml(state.attributes.friendly_name||id)}<small>${escapeHtml(id)} · ${escapeHtml(state.state)}</small></span><input class="aliases" aria-label="Additional aliases for ${escapeHtml(id)}" placeholder="Additional aliases, separated by semicolons" value="${escapeHtml((settings.aliases[id]||[]).join('; '))}"></label>`).join('');
+      const count = () => dialog.querySelector('.count').textContent = `${dialog.querySelectorAll('.selected:checked').length} entities selected`;
+      dialog.querySelector('.list').onchange = count;
+      dialog.querySelector('.search').oninput = ({target}) => {const query=target.value.toLowerCase();dialog.querySelectorAll('.entity').forEach(row=>row.hidden=!row.textContent.toLowerCase().includes(query));};
+      dialog.querySelector('.none').onclick = () => {dialog.querySelectorAll('.selected').forEach(x=>x.checked=false);count();};
+      dialog.querySelector('.import').onclick = async () => {
+        try {
+          const result = await this.home.callWS({type:'homeassistant/expose_entity/list'});
+          let added=0;
+          for (const row of dialog.querySelectorAll('.entity')) {
+            if (result.exposed_entities?.[row.dataset.id]?.['cloud.alexa'] === true) {row.querySelector('.selected').checked=true;added++;}
+          }
+          status.textContent=`Imported ${added} explicitly Alexa-exposed Home Assistant entities. Alexa-only devices outside Home Assistant cannot be imported.`; count();
+        } catch(error) { status.textContent=error.message||'Could not read Alexa exposure settings.'; }
+      };
+      dialog.querySelector('.save').onclick = async () => {
+        const entities=[], aliases={};
+        for (const row of dialog.querySelectorAll('.entity')) {
+          if (!row.querySelector('.selected').checked) continue;
+          entities.push(row.dataset.id);
+          const names=row.querySelector('.aliases').value.split(';').map(x=>x.trim()).filter(Boolean);
+          if(names.length) aliases[row.dataset.id]=names;
+        }
+        try {await this.home.callWS({type:'studio_panel_lab/voice_control',settings:{provider:dialog.querySelector('.provider').value,entities,aliases}});status.textContent='Saved. Changes apply immediately.';} catch(error){status.textContent=error.message||'Could not save settings.';}
+      };
+      count(); status.textContent='Additional aliases supplement Home Assistant entity aliases. Select specific devices or existing groups; selecting a group controls its members.';
+    } catch(error) {status.textContent=error.message||'Could not load voice control settings.';dialog.querySelector('.save').disabled=true;}
   }
 
   async editDoorbell() {
@@ -576,6 +626,7 @@ class StudioPanelLabManager extends HTMLElement {
       </section>
       <section>
         <h2>Routines</h2>
+        <button class="secondary" data-action="voice"${disabled}>Smart-home voice control</button>
         <button class="secondary" data-action="routines"${disabled}>Manage routines</button>
       </section>
       <section>

@@ -37,3 +37,15 @@ Saved Studio Panel Lab routines keep “run routine NAME” and their existing s
 A custom skill receives Alexa's recognised intent and slots, not an unrestricted recording or transcript that can be recovered for every unmatched sentence. The model contains many carrier phrases, while its open-ended device slot accepts names beyond the dashboard. This is broad coverage, not a promise to understand every possible sentence. Pronouns, ambiguous names and unsupported device actions can still fail in Alexa.
 
 The automated handler tests cover command normalisation, native handoff for names absent from the dashboard, acknowledgements and input restrictions. Amazon's Utterance Profiler has also recognised trailing on/off, polite switching, colour, covers, temperatures, appliance stop and percentage examples. These recognition tests do not operate devices or prove every device capability. Check the physical Echo before publishing a deployment.
+
+## Direct Home Assistant control
+
+Open **Studio Panel Lab → Smart-home voice control** in the manager card. Choose **Home Assistant directly**, select the entities the skill may control, optionally add semicolon-separated aliases, and save. Changes apply immediately. **Add entities exposed to Alexa** imports the explicitly enabled Home Assistant Alexa exposure list; it cannot import devices that exist only in Alexa. Review the selected entities before saving. Names changed only inside the Alexa app cannot be read by this import; add those names as additional aliases. Existing groups retain their member behaviour.
+
+Alexa remains the default for existing and public installations. Choose **Alexa** to retain that route. Direct mode never forwards a failed or ambiguous command to Alexa. It matches selected entities' friendly names, entity IDs, Home Assistant aliases and additional aliases. A repeated name must be made unique. Missing or unavailable entities and unsupported actions return an explanation without sending a device command.
+
+Direct control supports covers, lights, switches, helpers, scripts, scenes, buttons, fans, climate, media players, vacuums, humidifiers, automations and locking. Unlocking and disarming remain excluded. Percentage commands use e.g. “set office lights to 50 percent”. Read-only entities can be selected but do not gain actions. Existing registered-display authentication and `allow_voice_smart_home: true` remain required. Settings are administrator-only and persist in Home Assistant storage.
+
+Install `direct_voice.py` alongside `__init__.py`; update the manager and skill handler together, check the Home Assistant configuration and restart Core once. Both Lambda and local-app hosting use the same public handler. Selecting this provider avoids the Alexa smart-home relay; speech recognition still uses the Alexa custom skill.
+
+Successful direct commands retain the visual skill session and play the configured acknowledgement chime. Direct-mode errors explain the problem while retaining the dashboard. The Alexa provider still ends the session so Alexa can handle its relayed request.

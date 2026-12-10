@@ -13,6 +13,12 @@ This repository is the **manual setup baseline**. Start with one Echo and one li
 | Per-Echo recovery | `home_assistant/blueprints/display_recovery.yaml` |
 | Guided setup | [INSTALL-WITH-CHATGPT.md](INSTALL-WITH-CHATGPT.md) |
 
+## Update 0.3.4
+
+Smart-home voice commands can now use Home Assistant directly or retain the Alexa relay. Open **Smart-home voice control** in the manager to choose the provider, select entities, import the Home Assistant Alexa exposure list, and add aliases. Alexa remains the default for existing installations. Direct mode never forwards failed or ambiguous commands to Alexa.
+
+Update the integration folder, manager JavaScript and Skill Host app (or Lambda handler) together. Restart Home Assistant once and change the manager dashboard resource version to refresh its cache. Entity selections and aliases persist across restarts. Names changed only inside the Alexa app are not available to Home Assistant; add those names as aliases in the manager. See [VOICE-CONTROL.md](VOICE-CONTROL.md#direct-home-assistant-control).
+
 ## Update 0.3.3
 
 The camera preview now renews its signed stream link before its 15-minute expiry, so it can keep playing while the Room dashboard stays open. Renewal runs only for the visible Room preview; full-screen camera playback and background apps keep their existing behaviour. Failed renewal requests retry with a delay.

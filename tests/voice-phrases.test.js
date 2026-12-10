@@ -69,5 +69,19 @@ for(const intent of model.interactionModel.languageModel.intents){
   assert.equal(reply.response.shouldEndSession,true);
   assert.equal(reply.response.outputSpeech.type,'SSML');
  }
+ vm.runInContext(`ha=async(path,data)=>{calls.push({path,data});return {queued:true,provider:'home_assistant',chime:true};};`,ctx);
+ const directEnvelope={request:{type:'IntentRequest',intent:{name:'TurnPanelDeviceOnIntent',slots:{DeviceQuery:{value:'test light'}}}},context:{System:{user:{userId:'test-user'},device:{deviceId:'test-device',supportedInterfaces:{'Alexa.Presentation.APL':{}}}}},session:{attributes:{panel:{page:0,startedAt:1,levels:[],layout:{pages:[1],controls:[],scripts:[],quick_actions:[]}}}}};
+ vm.runInContext(`view=(state)=>({type:'APL',version:'1.8',mainTemplate:{items:[]}});`,ctx);
+ const direct=await ctx.exports.handler(directEnvelope);
+ assert.notEqual(direct.response.shouldEndSession,true,'Direct commands must not end the visual skill session');
+ assert.equal(direct.response.directives[0].type,'Alexa.Presentation.APL.RenderDocument');
+ assert(direct.sessionAttributes.panel,'Retain panel state for the next command');
+ directEnvelope.session.attributes=direct.sessionAttributes;
+ const second=await ctx.exports.handler(directEnvelope);
+ assert.notEqual(second.response.shouldEndSession,true,'Repeated direct commands stay in the skill');
+ vm.runInContext(`ha=async()=>({provider:'home_assistant',error:'No selected entity',chime:false});`,ctx);
+ const failed=await ctx.exports.handler(directEnvelope);
+ assert.equal(failed.response.outputSpeech.text,'No selected entity');
+ assert.notEqual(failed.response.shouldEndSession,true,'A spoken direct-mode error keeps the dashboard session');
  console.log('Passed '+cases.length+' command variants, unknown-device handoff, chimes, malformed-input and model duplicate checks.');
 })().catch(e=>{console.error(e);process.exitCode=1;});
