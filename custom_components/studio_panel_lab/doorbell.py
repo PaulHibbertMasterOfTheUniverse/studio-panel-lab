@@ -125,9 +125,6 @@ class DoorbellTakeover:
             _LOGGER.warning("Doorbell takeover skipped: check saved settings and display layouts")
             return
         for echo in self.config["targets"]:
-            youtube = self.runtime.get("youtube")
-            if youtube and youtube.active(echo):
-                continue
             previous = self.tasks.get(echo)
             if previous:
                 previous.cancel()
@@ -144,6 +141,9 @@ class DoorbellTakeover:
     async def run(self, echo, config, previous=None):
         if previous:
             await asyncio.gather(previous, return_exceptions=True)
+        youtube = self.runtime.get("youtube")
+        if youtube and youtube.active(echo):
+            await youtube.manual_return(echo)
         self.refresh(echo, 4)
         try:
             # A launch request uses our temporary layout and the APL camera player.
