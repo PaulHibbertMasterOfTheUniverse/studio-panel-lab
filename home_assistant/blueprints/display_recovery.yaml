@@ -28,6 +28,10 @@ triggers:
     for: "00:00:02"
 conditions:
   - condition: template
+    alias: Do not interrupt external YouTube
+    value_template: >-
+      {{ not is_state('sensor.studio_panel_lab_youtube_' ~ echo_show.split('.', 1)[1], 'active') }}
+  - condition: template
     value_template: >-
       {% set panel = states[display_sensor] %}
       {{ states(echo_show) not in ['unavailable', 'unknown']
