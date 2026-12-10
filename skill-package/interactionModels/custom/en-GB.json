@@ -664,6 +664,31 @@
             "play {VideoQuery} on youtube",
             "watch {VideoQuery} on youtube"
           ]
+        },
+        {
+          "name": "OpenPanelCameraIntent",
+          "slots": [],
+          "samples": [
+            "camera",
+            "doorbell camera",
+            "show camera",
+            "show doorbell camera"
+          ]
+        },
+        {
+          "name": "OpenPanelDashboardIntent",
+          "slots": [],
+          "samples": [
+            "dashboard",
+            "show dashboard",
+            "show the dashboard",
+            "back to dashboard",
+            "back to the dashboard",
+            "close camera",
+            "close the camera",
+            "exit",
+            "home"
+          ]
         }
       ],
       "types": []

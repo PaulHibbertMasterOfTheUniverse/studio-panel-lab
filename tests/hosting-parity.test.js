@@ -50,8 +50,9 @@ const source=fs.readFileSync(path.join(root,'lambda/index.js'),'utf8');
   `,ctx);
  }
  const model=JSON.parse(fs.readFileSync(path.join(root,'skill-package/interactionModels/custom/en-GB.json')));
+ // Home intentionally closes the camera and returns to Room; covered by doorbell-camera.test.js.
  const baselineNames=new Set(JSON.parse(cp.execFileSync('git',['show','6b1aada:skill-package/interactionModels/custom/en-GB.json'],{cwd:root,encoding:'utf8'})).interactionModel.languageModel.intents.map(i=>i.name));
- const fixtures=model.interactionModel.languageModel.intents.filter(i=>baselineNames.has(i.name) && i.name!=='OpenYouTubeIntent').map(intent=>({type:'IntentRequest',intent:{name:intent.name,
+ const fixtures=model.interactionModel.languageModel.intents.filter(i=>baselineNames.has(i.name) && i.name!=='OpenYouTubeIntent' && i.name!=='AMAZON.NavigateHomeIntent').map(intent=>({type:'IntentRequest',intent:{name:intent.name,
   slots:Object.fromEntries((intent.slots||[]).map(slot=>[slot.name,{name:slot.name,value:slot.name==='Duration'?'PT10S':slot.name==='page'?'room':slot.name==='MusicQuery'?'test music':slot.name==='RoutinePhrase'?'test routine':'test light to 50 percent'}]))}}));
  for(const args of [['light',0,50],['power',2],['coverPosition',1,50],['coverAction',1,'stop_cover'],
   ['pick',0],['reloadPhotos'],['cameraPlay'],['cameraClose'],['navigate',1],['navigate',2],
