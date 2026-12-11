@@ -13,6 +13,22 @@ This repository is the **manual setup baseline**. Start with one Echo and one li
 | Per-Echo recovery | `home_assistant/blueprints/display_recovery.yaml` |
 | Guided setup | [INSTALL-WITH-CHATGPT.md](INSTALL-WITH-CHATGPT.md) |
 
+## Quiet recovery protection (integration 0.3.7)
+
+Automatic recovery now checks the local Skill Host and the public HTTPS Home Assistant connection before asking Alexa to reopen a dashboard. If either is unavailable, reopening pauses silently. One Home Assistant notification and one alert to each selected Companion phone explain the problem. Silent checks continue every 30 seconds; two successful checks clear a connection pause automatically. Your recovery automation stays enabled or disabled exactly as you left it.
+
+If Alexa accepts a launch but the dashboard does not check in within 45 seconds, that Echo's recovery pauses instead of repeatedly announcing a skill error. A fresh foreground dashboard check-in clears this pause automatically. When Amazon's launch path cannot be checked silently, open the skill yourself or press **Retry recovery** once after resolving it. The manager displays the reason and links phone alerts back to the display page. Notification delivery depends on your phone and internet connection; the Home Assistant notification remains available locally.
+
+**Existing users:** update `custom_components/studio_panel_lab/` and `frontend/manager.js`, restart Home Assistant, and refresh the manager. In Settings → Dashboards → Resources, change the manager resource version to `/local/studio-panel-lab-manager.js?v=0.3.7-recovery` if the new controls do not appear. Reimport `home_assistant/blueprints/display_recovery.yaml` so existing blueprint automations use `studio_panel_lab.recover_display`. If you wrote your own keep-alive automation, replace only its `media_player.play_media` launch with:
+
+```yaml
+action: studio_panel_lab.recover_display
+data:
+  echo_show: media_player.your_echo_show
+```
+
+Keep your existing triggers, conditions, YouTube holds and per-Echo mapping. All automatic recovery launch paths must use this action to receive protection. In the Lab manager choose **Recovery protection and phone alerts**, select your phone, and save. The public address is detected from Nabu Casa or Home Assistant's external URL; override it only if your skill uses a different HTTPS Home Assistant address. Leave **Check the local Skill Host app** enabled for local hosting; disable it for the older AWS Lambda route. Lambda-specific launch failures are caught by the missing-check-in protection, not by the local host health check. No skill handler update, Alexa model rebuild or re-pairing is required. The fixed public health endpoint returns readiness only, never your settings, device IDs or credentials.
+
 ## Update 0.3.6 — camera voice commands
 
 With Studio Panel Lab open, say “camera”, “doorbell camera”, “show camera”, or “show doorbell camera” to open the configured camera full-screen on the Echo Show you address. “Dashboard”, “home”, “exit”, and “close camera” return to Room. Existing plural “cameras” Alexa routines are left unchanged. Outside the skill, say “Alexa, ask Studio Panel Lab to show camera”.

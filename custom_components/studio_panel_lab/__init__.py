@@ -28,6 +28,7 @@ from homeassistant.helpers.storage import Store
 from .direct_voice import async_setup_voice, execute as execute_direct_voice
 from .doorbell import DoorbellTakeover
 from .skill_host import SkillHostView, SkillSoundView
+from .recovery import RecoveryGuard
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -1215,6 +1216,8 @@ async def async_setup(hass, config):
         schema=vol.Schema({vol.Required("page"): vol.All(vol.Coerce(int), vol.Range(min=1, max=10)),
                            vol.Optional("echo_show"): cv.entity_id}),
     )
+    runtime["recovery_guard"] = RecoveryGuard(hass, runtime, sensors, settings.get("skill_host_url", "http://local-studio-panel-skill:8080"))
+    await runtime["recovery_guard"].setup()
     runtime["doorbell"] = DoorbellTakeover(hass, runtime, sensors, settings)
     await runtime["doorbell"].setup()
     return True

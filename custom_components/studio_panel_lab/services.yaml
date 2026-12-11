@@ -1,3 +1,13 @@
+recover_display:
+  name: Recover display safely
+  description: Check connectivity before automatically reopening a registered Echo dashboard. Pauses on failure and resumes after healthy checks.
+  fields:
+    echo_show:
+      name: Echo Show
+      required: true
+      selector:
+        entity:
+          domain: media_player
 show_page:
   name: Show dashboard page
   description: Open a numbered page on the configured Studio Panel Lab display.
