@@ -83,7 +83,7 @@ class StudioPanelLabManager extends HTMLElement {
       <h3>Phone alerts</h3><div class="phones"></div>
       <label>Public Home Assistant address (blank uses Nabu Casa or your configured external address)<input class="url" type="url" placeholder="https://your-home-assistant-address"></label>
       <label><input class="local" type="checkbox"> Check the local Skill Host app (turn off for AWS Lambda hosting)</label>
-      <p class="problem"></p><p role="status">Loading…</p><button class="save">Save</button><button class="close">Close</button>`;
+      <p class="problem"></p><div class="paused-displays"></div><p role="status">Loading…</p><button class="save">Save</button><button class="close">Close</button>`;
     this.shadowRoot.append(dialog);dialog.showModal();
     dialog.addEventListener('close',()=>{dialog.remove();this.render();});
     dialog.querySelector('.close').onclick=()=>dialog.close();
@@ -93,7 +93,20 @@ class StudioPanelLabManager extends HTMLElement {
       dialog.querySelector('.phones').innerHTML=config.available_phones.map(id=>`<label><input type="checkbox" value="${escapeHtml(id)}"${config.notify_services.includes(id)?' checked':''}> ${escapeHtml(id.replace('notify.mobile_app_','').replaceAll('_',' '))}</label>`).join('') || '<p>No Companion phone notification service is available. Add your phone with the Home Assistant Companion app. A Home Assistant notification is always created.</p>';
       dialog.querySelector('.url').value=config.public_url;
       dialog.querySelector('.local').checked=config.check_local_host;
-      dialog.querySelector('.problem').textContent=config.problem || (Object.keys(config.blocked).length ? 'One or more displays are paused; use Retry recovery on their card.' : 'No outage is currently recorded.');
+      dialog.querySelector('.problem').textContent=config.problem || (Object.keys(config.blocked).length ? 'One or more displays are paused; retry them below.' : 'No outage is currently recorded.');
+      const paused=dialog.querySelector('.paused-displays');
+      for (const [echo,reason] of Object.entries(config.blocked)) {
+        const row=document.createElement('p');
+        const label=this.home.states[echo]?.attributes?.friendly_name || echo;
+        row.textContent=label + ': ' + reason + ' ';
+        const retry=document.createElement('button');retry.textContent='Retry recovery for ' + label;
+        retry.onclick=async()=>{
+          retry.disabled=true;
+          try {await this.home.callWS({type:'studio_panel_lab/recovery',retry:echo});row.textContent=label + ': recovery checked. Enabled recovery will try again when healthy.';}
+          catch(error){status.textContent=error.message || 'Could not retry recovery.';retry.disabled=false;}
+        };
+        row.append(retry);paused.append(row);
+      }
       status.textContent='Choose which phones receive one alert per outage. Phone delivery needs working internet access.';
       dialog.querySelector('.save').onclick=async()=>{
         try {await this.home.callWS({type:'studio_panel_lab/recovery',config:{notify_services:[...dialog.querySelectorAll('.phones input:checked')].map(x=>x.value),public_url:dialog.querySelector('.url').value.trim(),check_local_host:dialog.querySelector('.local').checked}});status.textContent='Saved.';} catch(error){status.textContent=error.message||'Could not save.';}
