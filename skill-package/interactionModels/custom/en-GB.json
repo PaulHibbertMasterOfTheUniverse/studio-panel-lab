@@ -58,7 +58,11 @@
             "play {MusicQuery}",
             "play some {MusicQuery}",
             "put on some {MusicQuery}",
-            "play music by {MusicQuery}"
+            "play music by {MusicQuery}",
+            "play the playlist {MusicQuery}",
+            "play playlist {MusicQuery}",
+            "play on spotify {MusicQuery}",
+            "listen to {MusicQuery}"
           ]
         },
         {
