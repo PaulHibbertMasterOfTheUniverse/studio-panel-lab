@@ -79,6 +79,23 @@ for(const intent of model.interactionModel.languageModel.intents){
  directEnvelope.session.attributes=direct.sessionAttributes;
  const second=await ctx.exports.handler(directEnvelope);
  assert.notEqual(second.response.shouldEndSession,true,'Repeated direct commands stay in the skill');
+ vm.runInContext(`ha=async(path,data)=>{calls.push({path,data});return {queued:true,provider:'studio_panel_lab',local_routine:true,chime:true};};`,ctx);
+ const routineEnvelope=JSON.parse(JSON.stringify(directEnvelope));
+ routineEnvelope.request.intent={name:'RunPanelRoutineIntent',slots:{DeviceQuery:{value:'chill out mode'}}};
+ const routineReply=await ctx.exports.handler(routineEnvelope);
+ assert.notEqual(routineReply.response.shouldEndSession,true,'A local routine keeps the dashboard open');
+ assert.equal(routineReply.response.directives[0].type,'Alexa.Presentation.APL.RenderDocument');
+ for (const query of ['Crooner Christmas Classics','Crooner Christmas Classics on Spotify']) {
+  ctx.calls.length=0;
+  vm.runInContext(`ha=async(path,data)=>{calls.push({path,data});return {queued:true,chime:true};};`,ctx);
+  const musicEnvelope=JSON.parse(JSON.stringify(directEnvelope));
+  musicEnvelope.request.intent={name:'PlayPanelMusicIntent',slots:{MusicQuery:{value:query}}};
+  const musicReply=await ctx.exports.handler(musicEnvelope);
+  const musicCalls=ctx.calls.filter(c=>c.path.startsWith('/api/voice/music?device='));
+  assert.equal(musicCalls.length,1,'A normal named play request must reach music playback once');
+  assert.equal(musicCalls[0].data.query,query,'Preserve playlist title and requested Spotify provider');
+  assert.equal(musicReply.response.shouldEndSession,true,'Leave time for native playback dispatch');
+ }
  vm.runInContext(`ha=async()=>({provider:'home_assistant',error:'No selected entity',chime:false});`,ctx);
  const failed=await ctx.exports.handler(directEnvelope);
  assert.equal(failed.response.outputSpeech.text,'No selected entity');

@@ -29,6 +29,7 @@ from .direct_voice import async_setup_voice, execute as execute_direct_voice
 from .doorbell import DoorbellTakeover
 from .skill_host import SkillHostView, SkillSoundView
 from .recovery import RecoveryGuard
+from .routines import storage_key as scoped_routine_key, select_routine, execute_routine
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -701,6 +702,22 @@ class PanelView(HomeAssistantView):
             raise web.HTTPBadRequest()
         if re.search(r"\b(?:and then|after that|unlock|disarm)\b", target, re.IGNORECASE):
             raise web.HTTPBadRequest()
+        runtime = self.hass.data[DOMAIN]
+        # Known local routines take precedence over the Alexa smart-home relay,
+        # including broad "run/start/activate" intent matches.
+        if verb in {"run", "start", "activate", "turn on", "set"}:
+            phrase = re.sub(r"^routine\s+", "", target, flags=re.IGNORECASE)
+            routine = select_routine(runtime.get("routines", {}), phrase, echo)
+            if routine is not None:
+                try:
+                    await execute_routine(self.hass, routine, routine_service)
+                except ValueError as exc:
+                    raise web.HTTPConflict() from exc
+                return self.json({"queued": True, "provider": "studio_panel_lab", "local_routine": True,
+                                  "chime": display_chimes(runtime, echo)["smart_home"]})
+            if any(routine_key(r["phrase"]) == routine_key(phrase) for r in runtime.get("routines", {}).values()):
+                # It exists in another room: fail closed, never send it to Alexa.
+                return self.json({"queued": False, "error": "This routine is not configured for this Echo.", "chime": False})
         voice_settings = self.hass.data[DOMAIN].get("voice_control", {})
         if voice_settings.get("provider") == "home_assistant":
             try:
@@ -783,7 +800,7 @@ class PanelView(HomeAssistantView):
                     raise ValueError()
             except (ValueError, TypeError, KeyError) as exc:
                 raise web.HTTPBadRequest() from exc
-            routine = runtime["routines"].get(routine_key(phrase))
+            routine = select_routine(runtime["routines"], phrase, echo)
             if routine is None:
                 raise web.HTTPNotFound()
             steps = [routine_service(step) for step in routine["steps"]]
@@ -976,9 +993,12 @@ async def async_setup(hass, config):
     @websocket_api.websocket_command({
         vol.Required("type"): f"{DOMAIN}/routines",
         vol.Optional("original"): phrase_schema,
+        vol.Optional("original_echo_show"): cv.entity_id,
+        vol.Optional("echo_show"): cv.entity_id,
         vol.Optional("delete"): phrase_schema,
         vol.Optional("routine"): {
             vol.Required("phrase"): phrase_schema,
+            vol.Optional("echo_show"): cv.entity_id,
             vol.Required("steps"): vol.All([{
                 vol.Required("entity_id"): cv.entity_id,
                 vol.Required("action"): str,
@@ -997,10 +1017,12 @@ async def async_setup(hass, config):
             updated = dict(routines)
             try:
                 if "delete" in message:
-                    updated.pop(routine_key(message["delete"]), None)
+                    updated.pop(scoped_routine_key(message["delete"], message.get("echo_show", "")), None)
                 elif routine:
-                    key = routine_key(routine["phrase"])
-                    original = routine_key(message.get("original", ""))
+                    key = scoped_routine_key(routine["phrase"], routine.get("echo_show", ""))
+                    if routine.get("echo_show") and routine["echo_show"] not in runtime["echo_bindings"].values():
+                        raise ValueError("Register the selected Echo first.")
+                    original = scoped_routine_key(message.get("original", ""), message.get("original_echo_show", ""))
                     if key in updated and key != original:
                         raise ValueError("That phrase is already in use.")
                     for step in routine["steps"]:

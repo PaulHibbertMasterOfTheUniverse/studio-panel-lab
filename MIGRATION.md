@@ -36,7 +36,7 @@ The endpoint accepts only requests passing Amazon signature and timestamp verifi
 
 Check each feature you use: saved controls and sliders, brightness and colour, covers and position controls, quick buttons, permitted lock actions, scripts, routines and shortcut phrases, Spotify search/playback/transport and volume targets, acknowledgement sounds and toggles, photos, camera preview/fullscreen/close, doorbell zoom and timed return, timers, native Alexa handoffs, display recovery, and more than one Echo. Verify that the saved layout has loaded rather than demo controls.
 
-YouTube's existing recovery interference is a separate issue: this hosting migration does not claim to fix it. Do not count an existing failure as a passing feature check. Camera conversion still runs in Home Assistant and may be the main resource cost on a Raspberry Pi. ARM64 is included in the app's supported architectures; performance must be checked on the actual hardware and camera format.
+The current YouTube policy keeps a persistent hold until an explicit dashboard request or configured room-vacancy return. Merge the current recovery blueprint and configure your own presence sensors as described in [YOUTUBE.md](YOUTUBE.md); moving hosting alone does not configure occupancy. Camera conversion still runs in Home Assistant and may be the main resource cost on a Raspberry Pi. ARM64 is included in the app's supported architectures; performance must be checked on the actual hardware and camera format.
 
 Do not delete the old skill or its cloud storage until these checks pass. The repository does not use DynamoDB, but preserve any data you added yourself. After migration, private connection settings and acknowledgement audio no longer require Alexa-hosted S3 storage. If you added photos or other resources to the Alexa-hosted bucket yourself, move those files and update their URLs too; the bundled app only carries the four standard acknowledgement clips.
 
@@ -52,7 +52,7 @@ The migration was exercised on an existing Home Assistant OS installation using 
 
 Automated checks cover signature rejection, skill-ID binding, stale/malformed timestamps, raw-body forwarding, complete fragmented JSON/audio responses, request/response-size limits, the audio allowlist, local private settings, all interaction-model intent paths and main touch-control response parity against the pre-migration handler, plus the existing camera-return, slider and doorbell regressions. On the tested installation, bespoke handler logic was retained rather than overwritten with the public baseline.
 
-These checks do not establish a Raspberry Pi performance benchmark or a clean-account installation test. Physical confirmation of every actuator, playback target and permission-dependent feature remains part of the verification checklist above. No claim is made here that the separate YouTube recovery issue is resolved.
+These checks do not establish a Raspberry Pi performance benchmark or a clean-account installation test. Physical confirmation of every actuator, playback target and permission-dependent feature remains part of the verification checklist above. YouTube playback and natural Alexa home-screen transitions are not inferred; the supported automatic return uses configured room vacancy.
 
 
 ## Updating voice control and artist text (0.3.2)
@@ -61,7 +61,7 @@ This update is independent of the hosting migration. Keep your current endpoint 
 
 The existing layout manager, stored settings, registration, routines, chime preferences, doorbell settings and recovery blueprint have not changed. Review [VOICE-CONTROL.md](VOICE-CONTROL.md) for the opt-in setting and examples.
 
-Validation includes baseline intent/touch-response parity (apart from the intentional artist addition), camera return and fresh-session cover sliders, 38 voice phrase variants, voice handoff restrictions, artist metadata/live updates, skill-host authentication and fragmented response forwarding, plus 17 Python checks covering the bridge and doorbell. These are automated regression checks; they do not certify every physical device or combination of third-party integrations. The new voice model also passed Amazon recognition checks on the existing private skill. YouTube playback/paused/home-screen detection remains unresolved and this release does not change it.
+Validation includes baseline intent/touch-response parity (apart from the intentional artist addition), camera return and fresh-session cover sliders, 38 voice phrase variants, voice handoff restrictions, artist metadata/live updates, skill-host authentication and fragmented response forwarding, plus 17 Python checks covering the bridge and doorbell. These are automated regression checks; they do not certify every physical device or combination of third-party integrations. The new voice model also passed Amazon recognition checks on the existing private skill. YouTube playback/paused/home-screen detection is not used for automatic return; a persistent hold and configured room-vacancy timing provide that behavior.
 
 ## Update recovery protection to 0.3.7
 
