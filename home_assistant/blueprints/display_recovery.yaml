@@ -1,6 +1,6 @@
 blueprint:
   name: Recover a Studio Panel Lab display
-  description: Reopen the skill on one paired Echo Show when its display stops reporting. Requires Studio Panel Lab 0.3.7 or later; connection failures pause silently and notify your chosen phone.
+  description: Reopen the skill on one paired Echo Show when its display stops reporting. Requires Studio Panel Lab 0.3.8 or later; connection failures pause silently and notify your chosen phone.
   domain: automation
   input:
     echo_show:
@@ -20,6 +20,9 @@ variables:
   echo_show: !input echo_show
   display_sensor: !input display_sensor
 triggers:
+  - trigger: homeassistant
+    event: start
+    id: startup
   - trigger: time_pattern
     seconds: "/5"
   - trigger: state
@@ -42,4 +45,5 @@ actions:
   - action: studio_panel_lab.recover_display
     data:
       echo_show: !input echo_show
+      reason: "{{ 'startup' if trigger.id | default('') == 'startup' else 'periodic' }}"
 mode: single
