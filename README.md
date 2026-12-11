@@ -71,11 +71,11 @@ Update the integration folder, manager JavaScript and Skill Host app (or Lambda 
 
 The camera preview now renews its signed stream link before its 15-minute expiry, so it can keep playing while the Room dashboard stays open. Renewal runs only for the visible Room preview; full-screen camera playback and background apps keep their existing behaviour. Failed renewal requests retry with a delay.
 
-Update and restart the Skill Host app, or replace the Lambda handler if you use that route. No integration update, Alexa model rebuild, re-pairing or layout reset is required for this fix. The local Echo preview stayed live for at least 45 minutes after installation; automated checks cover link renewal, retry delays and page isolation. The separate YouTube recovery issue remains unresolved.
+Update and restart the Skill Host app, or replace the Lambda handler if you use that route. No integration update, Alexa model rebuild, re-pairing or layout reset is required for this fix. The local Echo preview stayed live for at least 45 minutes after installation; automated checks cover link renewal, retry delays and page isolation. YouTube uses a persistent hold with optional room-vacancy return; see [YouTube setup](YOUTUBE.md).
 
 ## Update 0.3.2
 
-This update adds broader Alexa smart-home command wording and an artist line below the Spotify song title. Existing dashboard settings, layouts, permissions, routines and recovery behaviour are retained. The YouTube recovery issue remains unresolved.
+This update adds broader Alexa smart-home command wording and an artist line below the Spotify song title. Existing dashboard settings, layouts, permissions, routines and recovery behaviour are retained. YouTube holds and optional room-vacancy return are retained; see [YouTube setup](YOUTUBE.md).
 
 Update the integration and Skill Host app (or Lambda handler), and merge/rebuild the English UK interaction model to receive the additional phrases. Preserve any private shortcut intents when merging. See [VOICE-CONTROL.md](VOICE-CONTROL.md) for setup and supported wording. No re-pairing or layout reset is required.
 
