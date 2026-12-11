@@ -17,9 +17,11 @@ Guard=ns['RecoveryGuard']
 
 class Tests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
-        self.states={}
+        self.states={echo:types.SimpleNamespace(state='idle',attributes={}) for echo in ['media_player.test','media_player.other']}
         self.hass=types.SimpleNamespace(states=types.SimpleNamespace(get=self.states.get,async_set=Mock()), services=types.SimpleNamespace(async_call=AsyncMock()))
         self.guard=Guard(self.hass,{}, {'media_player.test':'sensor.test','media_player.other':'sensor.other'},'http://skill:8080')
+        self.guard.startup_until=0
+        self.guard.startup_rearmed=True
         self.guard.probe=AsyncMock(return_value='')
         self.guard.notify=AsyncMock()
         self.echo='media_player.test'
@@ -41,7 +43,7 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         await self.guard.request(self.echo)
         for _ in range(5):await self.guard.request(self.echo)
         self.assertEqual(self.hass.services.async_call.await_count,1)
-        self.guard.pending[self.echo]-=46
+        self.guard.pending[self.echo]-=91
         await self.guard.tick(None)
         self.assertIn(self.echo,self.guard.blocked)
         await self.guard.request(self.echo)
@@ -59,11 +61,11 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('private exception URL',str(self.guard.blocked))
     async def test_fresh_foreground_and_youtube_never_launch(self):
         self.foreground();await self.guard.request(self.echo)
-        self.states.clear();self.guard.runtime['youtube']=types.SimpleNamespace(active=lambda echo:True)
+        self.states.pop('sensor.test',None);self.guard.runtime['youtube']=types.SimpleNamespace(active=lambda echo:True)
         await self.guard.request(self.echo)
         self.hass.services.async_call.assert_not_awaited()
     async def test_outage_during_launch_does_not_prevent_automatic_resume(self):
-        await self.guard.request(self.echo);self.guard.pending[self.echo]-=46
+        await self.guard.request(self.echo);self.guard.pending[self.echo]-=91
         self.guard.probe.return_value='cloud down';self.guard.checked=0
         await self.guard.tick(None)
         self.assertFalse(self.guard.pending);self.assertFalse(self.guard.blocked)
@@ -95,10 +97,46 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         await asyncio.gather(*(self.guard.request(self.echo) for _ in range(10)))
         self.assertEqual(self.hass.services.async_call.await_count,1)
     async def test_youtube_started_during_launch_does_not_false_pause(self):
-        await self.guard.request(self.echo);self.guard.pending[self.echo]-=46
+        await self.guard.request(self.echo);self.guard.pending[self.echo]-=91
         self.guard.runtime['youtube']=types.SimpleNamespace(active=lambda echo:True)
         await self.guard.tick(None)
         self.assertFalse(self.guard.blocked);self.assertFalse(self.guard.pending)
+
+class EntryTests(Tests):
+    def configure(self):
+        self.guard.config={**self.guard.config,'recovery_automations':{self.echo:'automation.test'},'presence_sensors':{self.echo:'binary_sensor.room'}}
+        self.states['automation.test']=types.SimpleNamespace(state='on')
+    async def test_startup_grace_never_launches_early(self):
+        self.guard.startup_until=float('inf')
+        await self.guard.request(self.echo)
+        self.hass.services.async_call.assert_not_awaited()
+    async def test_startup_rearms_once_after_dependencies_settle(self):
+        self.configure();self.guard.startup_rearmed=False;self.guard.blocked[self.echo]='old failure'
+        await self.guard.tick(None)
+        self.hass.services.async_call.assert_awaited_once()
+        await self.guard.tick(None)
+        self.hass.services.async_call.assert_awaited_once()
+    async def test_room_entry_rearms_only_its_echo(self):
+        self.configure();self.guard.blocked={self.echo:'failure','media_player.other':'failure'}
+        event=types.SimpleNamespace(data={'entity_id':'binary_sensor.room','old_state':types.SimpleNamespace(state='off'),'new_state':types.SimpleNamespace(state='on')})
+        await self.guard.state_changed(event)
+        self.hass.services.async_call.assert_awaited_once()
+        self.assertIn('media_player.other',self.guard.blocked)
+    async def test_disabled_recovery_never_rearms_on_entry(self):
+        self.configure();self.states['automation.test'].state='off'
+        await self.guard.state_changed(types.SimpleNamespace(data={'entity_id':'binary_sensor.room','old_state':types.SimpleNamespace(state='off'),'new_state':types.SimpleNamespace(state='on')}))
+        await self.guard.tick(None)
+        self.hass.services.async_call.assert_not_awaited()
+    async def test_unavailable_echo_is_not_marked_as_failed_launch(self):
+        self.states[self.echo].state='unavailable'
+        await self.guard.request(self.echo)
+        self.assertFalse(self.guard.pending)
+        self.hass.services.async_call.assert_not_awaited()
+    async def test_reentry_does_not_override_youtube(self):
+        self.configure();self.guard.blocked[self.echo]='failure'
+        self.guard.runtime['youtube']=types.SimpleNamespace(active=lambda echo:True)
+        await self.guard.request(self.echo,reason='presence')
+        self.hass.services.async_call.assert_not_awaited()
 
 class ConfigTests(unittest.TestCase):
     def test_private_credentials_and_non_https_rejected(self):

@@ -9,7 +9,10 @@ from aiohttp import web
 
 module=ast.parse((Path(__file__).parents[1]/'custom_components/studio_panel_lab/__init__.py').read_text())
 method=next(n for node in module.body if isinstance(node,ast.ClassDef) for n in node.body if isinstance(n,ast.AsyncFunctionDef) and n.name=='voice_smart_home')
-namespace={'web':web,'re':re,'DOMAIN':'studio_panel_lab','display_chimes':lambda runtime,echo:{'smart_home':True},'execute_direct_voice':AsyncMock(),'HomeAssistantError':RuntimeError}
+namespace={'web':web,'re':re,'DOMAIN':'studio_panel_lab','display_chimes':lambda runtime,echo:{'smart_home':True},'select_routine':lambda routines,phrase,echo:None,'routine_key':lambda s:' '.join(s.casefold().split()),'execute_routine':AsyncMock(),'routine_service':lambda s:s,'execute_direct_voice':AsyncMock(),'HomeAssistantError':RuntimeError}
+routine_namespace = {}
+exec((Path(__file__).parents[1]/'custom_components/studio_panel_lab/routines.py').read_text(), routine_namespace)
+namespace['select_routine'] = routine_namespace['select_routine']
 exec(compile(ast.Module(body=[method],type_ignores=[]),'voice_smart_home','exec'),namespace)
 class VoiceHandoffTests(unittest.IsolatedAsyncioTestCase):
     def setup_view(self,enabled=True,bound=True):
@@ -57,3 +60,25 @@ class VoiceHandoffTests(unittest.IsolatedAsyncioTestCase):
             view.relay_alexa_command.assert_not_called()
         finally:
             namespace['execute_direct_voice'].side_effect=None
+
+    async def test_known_room_routines_never_relay_under_broad_intents(self):
+        for verb in ['run', 'start', 'activate', 'turn on', 'set']:
+            with self.subTest(verb=verb):
+                view = self.setup_view()
+                dining = {'phrase': 'Chill out mode', 'echo_show': 'media_player.test', 'steps': []}
+                other = {'phrase': 'Chill out mode', 'echo_show': 'media_player.other', 'steps': []}
+                view.hass.data['studio_panel_lab']['routines'] = {'dining': dining, 'other': other}
+                namespace['execute_routine'].reset_mock()
+                result = await namespace['voice_smart_home'](view, self.request(verb, 'chill out mode'))
+                self.assertEqual(result['provider'], 'studio_panel_lab')
+                self.assertTrue(result['queued'])
+                namespace['execute_routine'].assert_awaited_once_with(view.hass, dining, namespace['routine_service'])
+                view.relay_alexa_command.assert_not_called()
+
+    async def test_routine_from_another_room_never_relays(self):
+        view = self.setup_view()
+        view.hass.data['studio_panel_lab']['routines'] = {'other': {
+            'phrase': 'Chill out mode', 'echo_show': 'media_player.other', 'steps': []}}
+        result = await namespace['voice_smart_home'](view, self.request('run', 'chill out mode'))
+        self.assertFalse(result['queued'])
+        view.relay_alexa_command.assert_not_called()

@@ -1,0 +1,27 @@
+'use strict';
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const vm=require('node:vm');
+const path=require('node:path');
+const ctx={require,process:{env:{}},exports:{},console,URL,Buffer,setTimeout,clearTimeout};
+vm.createContext(ctx);
+vm.runInContext(fs.readFileSync(path.join(__dirname,'../lambda/index.js'),'utf8')+'\nexports.test={spotifyPlaybackIsPlaying};',ctx);
+const status=ctx.exports.test.spotifyPlaybackIsPlaying;
+const entity=state=>({state,attributes:{source:'Room speaker',media_title:'Song'}});
+const active=playing=>({is_playing:playing,device:{name:'Room speaker'},item:{name:'Song'}});
+assert.equal(status(entity('playing'),active(false)),true,'A stale paused API response must not override the same playing track and speaker');
+assert.equal(status(entity('paused'),active(true)),false,'Pausing must change the button back even if the API response lags');
+assert.equal(status(entity('unavailable'),active(true)),true,'Use API status when entity status is unavailable');
+assert.equal(status(entity('playing'),{...active(false),device:{name:'Other room'}}),false,'Do not mix status from different speakers');
+assert.equal(status(entity('playing'),{...active(false),item:{name:'Other song'}}),false,'Do not mix status from different tracks');
+(async()=>{
+ vm.runInContext(`Object.assign(config,{owner:'test-user',base:'https://example.org',token:'test-key',bridge:true});
+ syncSpeaker=async()=>{};pageFromEvent=()=>2;
+ ha=async p=>p.startsWith('/api/photos/slideshow')?{seconds:30,paths:['/api/studio_panel_lab/media/photo-0?expires=9999999999']}:{ };`,ctx);
+ const panel={page:2,levels:[],layout:{pages:[1,2,3],controls:[],scripts:[],quick_actions:[]},photoSources:[],photoLinksLoadedAt:0};
+ const envelope={request:{type:'Alexa.Presentation.APL.UserEvent',token:'studio-panel-lab',arguments:['artworkTick','foreground']},context:{System:{user:{userId:'test-user'},device:{deviceId:'test-device',supportedInterfaces:{'Alexa.Presentation.APL':{}}}},Viewport:{}},session:{attributes:{panel}}};
+ const result=await ctx.exports.handler(envelope);
+ assert.ok(result.response.directives.some(d=>d.type==='Alexa.Presentation.APL.RenderDocument'),'Returning photos must replace the unavailable screen, whose photo components do not exist yet');
+ assert.equal(result.sessionAttributes.panel.photoSources.length,1);
+ console.log('Passed conflicting playback status, speaker/track isolation and automatic photo-screen recovery.');
+})().catch(e=>{console.error(e);process.exitCode=1;});
