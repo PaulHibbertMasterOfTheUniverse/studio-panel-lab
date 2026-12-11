@@ -13,13 +13,33 @@ This repository is the **manual setup baseline**. Start with one Echo and one li
 | Per-Echo recovery | `home_assistant/blueprints/display_recovery.yaml` |
 | Guided setup | [INSTALL-WITH-CHATGPT.md](INSTALL-WITH-CHATGPT.md) |
 
-## Quiet recovery protection (integration 0.3.7)
+## Room-specific routines and restart recovery (0.3.8)
+
+In **Recovery protection and phone alerts**, select the recovery automation for each registered Echo. The integration supervises those enabled automations after Home Assistant starts and whenever the Echo reconnects. Startup allows 90 seconds for cloud and Alexa connections to settle. Optionally select a room presence sensor: an off-to-on change gives that room one fresh recovery attempt if a previous launch went unconfirmed. Existing YouTube holds and automation on/off switches are respected. A failed launch pauses periodic requests and alerts your selected phones, avoiding repeated spoken errors. Amazon or network outages can still prevent a dashboard opening; the manager reports that failure rather than promising an always-visible screen.
+
+In **Manage routines**, choose **Run on** for a room-specific routine. Save the same phrase separately for each Echo, with its own Home Assistant actions. Leave **All Echo Shows (shared)** only for actions intended to be shared. An exact Echo match takes priority; a phrase assigned to another Echo fails without running a different room's version or handing it to Alexa. Known local routines also take priority when Alexa matches a broad run/start/activate command.
+
+**Upgrade:** update the integration, manager and Skill Host app (or Lambda handler), restart Home Assistant and the host, then refresh the manager resource as `/local/studio-panel-lab-manager.js?v=0.3.8`. Reimport the recovery blueprint. Choose each recovery automation and optional presence sensor in the manager, and assign existing room-specific routines to their intended Echo. Existing shared routines stay shared until edited; no automatic guesses are made about rooms. Saved layouts, controls, cameras, doorbell settings and acknowledgement preferences are retained. For the recovery and room changes alone, no interaction-model rebuild or pairing reset is needed. For the additional playlist phrases, merge and build the supplied model. If an older model contains `MusicRelayTestIntent`, remove its generic music samples that duplicate `PlayPanelMusicIntent`; keep only a distinct test phrase such as “test music relay for {MusicQuery}”. Duplicate music patterns can make Alexa return a fallback instead of playing music. Preserve your other personal intents.
+
+**Alexa routine collisions:** an Alexa app routine using the same spoken trigger can intercept the request before Studio Panel Lab receives it, even while its dashboard is visible. Disable that conflicting Alexa routine or give it a different trigger. To test the skill route explicitly, say “Alexa, ask Studio Panel Lab to run routine chill out mode.” The skill does not receive arbitrary speech unless Amazon routes it to the skill.
+
+**Presence lighting:** the dashboard recovery feature only reopens the dashboard; it does not turn room lights on. Keep room-lighting automations separate, honour a room-specific mode helper in main-light conditions, and restore ambient lights independently of the main light's current state. A failed or offline ambient device should not prevent the remaining scene actions.
+
+## Music status and photo recovery (0.3.8)
+
+The play/pause button follows the configured Spotify speaker. When Spotify's playback API lags behind Home Assistant for the same speaker and track, the current Home Assistant state takes priority. Different speakers and tracks are kept separate. Voice music requests include playlist phrasing; the upgrade note above explains how to remove legacy duplicate music samples.
+
+The photos page retries a failed provider and rebuilds the slideshow when images become available again. This does not start or repair an offline external photo service; its server must be running and reachable.
+
+YouTube's external-page hold and optional room-vacancy return remain supported: playback or a paused video does not release the hold. With room sensors configured, all must remain clear for 510 seconds before the dashboard returns. Explicit dashboard requests and configured doorbell takeovers can also return the display. See [YouTube setup](YOUTUBE.md).
+
+## Quiet recovery protection (integration 0.3.7, updated in 0.3.8)
 
 Automatic recovery now checks the local Skill Host and the public HTTPS Home Assistant connection before asking Alexa to reopen a dashboard. If either is unavailable, reopening pauses silently. One Home Assistant notification and one alert to each selected Companion phone explain the problem. Silent checks continue every 30 seconds; two successful checks clear a connection pause automatically. Your recovery automation stays enabled or disabled exactly as you left it.
 
-If Alexa accepts a launch but the dashboard does not check in within 45 seconds, that Echo's recovery pauses instead of repeatedly announcing a skill error. A fresh foreground dashboard check-in clears this pause automatically. When Amazon's launch path cannot be checked silently, open the skill yourself or press **Retry recovery** once after resolving it. The manager displays the reason and links phone alerts back to the display page. Notification delivery depends on your phone and internet connection; the Home Assistant notification remains available locally.
+If Alexa accepts a launch but the dashboard does not check in within 90 seconds, that Echo's recovery pauses instead of repeatedly announcing a skill error. A fresh foreground dashboard check-in clears this pause automatically. When Amazon's launch path cannot be checked silently, open the skill yourself or press **Retry recovery** once after resolving it. The manager displays the reason and links phone alerts back to the display page. Notification delivery depends on your phone and internet connection; the Home Assistant notification remains available locally.
 
-**Existing users:** update `custom_components/studio_panel_lab/` and `frontend/manager.js`, restart Home Assistant, and refresh the manager. In Settings → Dashboards → Resources, change the manager resource version to `/local/studio-panel-lab-manager.js?v=0.3.7-recovery` if the new controls do not appear. Reimport `home_assistant/blueprints/display_recovery.yaml` so existing blueprint automations use `studio_panel_lab.recover_display`. If you wrote your own keep-alive automation, replace only its `media_player.play_media` launch with:
+**Existing users:** update `custom_components/studio_panel_lab/` and `frontend/manager.js`, restart Home Assistant, and refresh the manager. In Settings → Dashboards → Resources, change the manager resource version to `/local/studio-panel-lab-manager.js?v=0.3.8` if the new controls do not appear. Reimport `home_assistant/blueprints/display_recovery.yaml` so existing blueprint automations use `studio_panel_lab.recover_display`. If you wrote your own keep-alive automation, replace only its `media_player.play_media` launch with:
 
 ```yaml
 action: studio_panel_lab.recover_display
@@ -27,7 +47,7 @@ data:
   echo_show: media_player.your_echo_show
 ```
 
-Keep your existing triggers, conditions, YouTube holds and per-Echo mapping. All automatic recovery launch paths must use this action to receive protection. In the Lab manager choose **Recovery protection and phone alerts**, select your phone, and save. The public address is detected from Nabu Casa or Home Assistant's external URL; override it only if your skill uses a different HTTPS Home Assistant address. Leave **Check the local Skill Host app** enabled for local hosting; disable it for the older AWS Lambda route. Lambda-specific launch failures are caught by the missing-check-in protection, not by the local host health check. No skill handler update, Alexa model rebuild or re-pairing is required. The fixed public health endpoint returns readiness only, never your settings, device IDs or credentials.
+Keep your existing triggers, conditions, YouTube holds and per-Echo mapping. All automatic recovery launch paths must use this action to receive protection. In the Lab manager choose **Recovery protection and phone alerts**, select your phone, and save. The public address is detected from Nabu Casa or Home Assistant's external URL; override it only if your skill uses a different HTTPS Home Assistant address. Leave **Check the local Skill Host app** enabled for local hosting; disable it for the older AWS Lambda route. Lambda-specific launch failures are caught by the missing-check-in protection, not by the local host health check. For the 0.3.7 protection alone, no skill handler update, Alexa model rebuild or re-pairing is required; 0.3.8 also needs the handler update described above. The fixed public health endpoint returns readiness only, never your settings, device IDs or credentials.
 
 ## Update 0.3.6 — camera voice commands
 
