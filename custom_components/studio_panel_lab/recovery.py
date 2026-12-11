@@ -13,7 +13,7 @@ from homeassistant.components import websocket_api
 from homeassistant.components.http import HomeAssistantView
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, EVENT_HOMEASSISTANT_STOP
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
-from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.helpers.event import async_track_time_interval, async_track_state_change_event
 from homeassistant.helpers.network import get_url, NoURLAvailableError
 from homeassistant.helpers.storage import Store
 from homeassistant.exceptions import ServiceValidationError
@@ -21,7 +21,7 @@ from homeassistant.exceptions import ServiceValidationError
 DOMAIN = 'studio_panel_lab'
 STATUS = 'sensor.studio_panel_lab_recovery'
 _LOGGER = logging.getLogger(__name__)
-DEFAULTS = {'notify_services': [], 'public_url': '', 'check_local_host': True}
+DEFAULTS = {'notify_services': [], 'public_url': '', 'check_local_host': True, 'recovery_automations': {}, 'presence_sensors': {}}
 
 
 def validate_config(value):
@@ -38,6 +38,13 @@ def validate_config(value):
         raise ValueError('Use a public HTTPS address without credentials or query parameters.')
     if not isinstance(result['check_local_host'], bool):
         raise ValueError('Choose whether the skill uses the local host.')
+    for key, domain in [('recovery_automations', 'automation'), ('presence_sensors', 'binary_sensor')]:
+        mapping = result[key]
+        if not isinstance(mapping, dict) or any(
+                not isinstance(echo, str) or not re.fullmatch(r'media_player\.[a-z0-9_]+', echo)
+                or not isinstance(entity, str) or not re.fullmatch(domain + r'\.[a-z0-9_]+', entity)
+                for echo, entity in mapping.items()):
+            raise ValueError('Choose one registered Echo and valid recovery automation or presence sensor.')
     return {k: result[k] for k in DEFAULTS}
 
 
@@ -68,6 +75,10 @@ class RecoveryGuard:
         self.lock = asyncio.Lock()
         self.launch_locks = {}
         self.unsubscribe = None
+        self.state_unsubscribe = None
+        self.startup_until = time.monotonic() + 90
+        self.startup_rearmed = False
+        self.last_rearm = {}
 
     async def setup(self):
         saved = await self.store.async_load() or {}
@@ -83,16 +94,18 @@ class RecoveryGuard:
         self.hass.http.register_view(RecoveryHealthView(self))
         self.unsubscribe = async_track_time_interval(self.hass, self.tick, timedelta(seconds=30))
         self.hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, self.stop)
-        self.hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, self.tick)
+        self.hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, self.started)
+        self.state_unsubscribe = async_track_state_change_event(self.hass,
+            list(self.sensors) + list(set(self.config['presence_sensors'].values())), self.state_changed)
 
         async def recover(call):
             echo = call.data['echo_show']
             if echo not in self.sensors:
                 raise ServiceValidationError('Register this Echo Show first.')
-            await self.request(echo)
+            await self.request(echo, reason=call.data.get('reason', 'periodic'))
 
         self.hass.services.async_register(DOMAIN, 'recover_display', recover,
-            schema=vol.Schema({vol.Required('echo_show'): str}))
+            schema=vol.Schema({vol.Required('echo_show'): str, vol.Optional('reason', default='periodic'): vol.In(['periodic', 'startup', 'presence'])}))
 
         @websocket_api.websocket_command({vol.Required('type'): DOMAIN + '/recovery',
             vol.Optional('config'): dict, vol.Optional('retry'): str})
@@ -103,10 +116,18 @@ class RecoveryGuard:
                 return
             if 'config' in message:
                 try:
-                    self.config = validate_config(message['config'])
+                    updated_config = validate_config({**self.config, **message['config']})
                 except (ValueError, TypeError) as exc:
                     connection.send_error(message['id'], 'invalid_config', str(exc))
                     return
+                if any(echo not in self.sensors for key in ['recovery_automations', 'presence_sensors'] for echo in updated_config[key]):
+                    connection.send_error(message['id'], 'invalid_echo', 'Register the selected Echo first')
+                    return
+                self.config = updated_config
+                if self.state_unsubscribe:
+                    self.state_unsubscribe()
+                self.state_unsubscribe = async_track_state_change_event(self.hass,
+                    list(self.sensors) + list(set(self.config['presence_sensors'].values())), self.state_changed)
                 self.checked = 0
                 await self.save()
             if 'retry' in message:
@@ -121,12 +142,36 @@ class RecoveryGuard:
             available = ['notify.' + s for s in hass.services.async_services().get('notify', {})
                          if s.startswith('mobile_app_')]
             connection.send_result(message['id'], {**self.config, 'available_phones': available,
-                'problem': self.problem, 'blocked': self.blocked, 'pending': self.pending})
+                'problem': self.problem, 'blocked': self.blocked, 'pending': self.pending, 'known_echoes': list(self.sensors)})
         websocket_api.async_register_command(self.hass, manage)
+
+    async def started(self, event):
+        # Cloud and Alexa integrations often finish later than Core's first HTTP response.
+        self.startup_until = time.monotonic() + 90
+        self.startup_rearmed = False
+        await self.tick(event)
+
+    def enabled(self, echo):
+        entity = self.config['recovery_automations'].get(echo)
+        state = self.hass.states.get(entity) if entity else None
+        return bool(state and state.state == 'on')
+
+    async def state_changed(self, event):
+        old, new = event.data.get('old_state'), event.data.get('new_state')
+        if not new or not old or old.state == new.state:
+            return
+        entity = event.data['entity_id']
+        for echo, presence in self.config['presence_sensors'].items():
+            if entity == presence and old.state == 'off' and new.state == 'on' and self.enabled(echo):
+                await self.request(echo, reason='presence')
+        if entity in self.sensors and old.state in {'unknown', 'unavailable'} and new.state not in {'unknown', 'unavailable'} and self.enabled(entity):
+            await self.request(entity, reason='startup')
 
     async def stop(self, event):
         if self.unsubscribe:
             self.unsubscribe()
+        if self.state_unsubscribe:
+            self.state_unsubscribe()
 
     async def save(self):
         await self.store.async_save({'config': self.config, 'problem': self.problem, 'announced': self.announced, 'blocked': self.blocked, 'pending': self.pending})
@@ -136,7 +181,7 @@ class RecoveryGuard:
         self.hass.states.async_set(STATUS, 'paused' if self.problem or self.blocked else 'ready', {
             'friendly_name': 'Studio Panel Lab recovery protection',
             'problem': self.problem, 'paused_echoes': dict(self.blocked),
-            'automatic_resume': 'Connection failures resume after two healthy checks; launch failures resume on a fresh dashboard check-in or Retry recovery.',
+            'automatic_resume': 'Connection failures resume after two healthy checks; launch failures can retry on room entry, Home Assistant startup, Echo reconnection, a fresh dashboard check-in or Retry recovery.',
         })
 
     async def notify(self, message, resumed=False):
@@ -230,6 +275,17 @@ class RecoveryGuard:
 
     async def tick(self, event):
         await self.check()
+        if time.monotonic() < self.startup_until or not getattr(self.hass, 'is_running', True):
+            return
+        if not self.startup_rearmed:
+            self.startup_rearmed = True
+            # A restart gets one fresh attempt after dependencies settle, not a permanent
+            # pause inherited from an unavailable Alexa integration during startup.
+            for echo in self.config['recovery_automations']:
+                if self.enabled(echo):
+                    self.blocked.pop(echo, None)
+                    self.pending.pop(echo, None)
+            await self.save()
         # A known connection outage is recoverable by silent probes. Do not
         # turn its in-flight launches into unrelated sticky launch failures.
         if self.problem and self.pending:
@@ -243,18 +299,38 @@ class RecoveryGuard:
             if self.fresh(echo, started) or (self.runtime.get('youtube') and self.runtime['youtube'].active(echo)):
                 self.pending.pop(echo, None)
                 await self.save()
-            elif time.time() - started >= 45:
-                await self.block(echo, 'Alexa was asked to open the skill, but no fresh dashboard check-in arrived within 45 seconds.')
+            elif time.time() - started >= 90:
+                await self.block(echo, 'Alexa was asked to open the skill, but no fresh dashboard check-in arrived within 90 seconds.')
 
-    async def request(self, echo):
+        # Configured recovery is also driven by the integration, so a missed
+        # blueprint trigger cannot strand a display after startup or reconnection.
+        for echo in self.config['recovery_automations']:
+            if self.enabled(echo):
+                await self.request(echo)
+
+    async def request(self, echo, reason='periodic'):
         async with self.launch_locks.setdefault(echo, asyncio.Lock()):
+            if time.monotonic() < self.startup_until or not getattr(self.hass, 'is_running', True):
+                return
             youtube = self.runtime.get('youtube')
             if (youtube and youtube.active(echo)) or self.fresh(echo):
                 return
+            if reason in {'presence', 'startup'} and echo in self.blocked and time.time() - self.last_rearm.get(echo, 0) >= 60:
+                # New physical intent/availability allows one fresh attempt, while
+                # periodic watchdog ticks remain silent after an unconfirmed launch.
+                self.last_rearm[echo] = time.time()
+                self.blocked.pop(echo, None)
+                self.pending.pop(echo, None)
+                await self.save()
             if not await self.check() or echo in self.blocked:
                 return
+            state = self.hass.states.get(echo)
+            if not state or state.state in {'unknown', 'unavailable', 'buffering'}:
+                return
+            if state.state == 'playing' and state.attributes.get('media_content_type') != 'music':
+                return
             if echo in self.pending:
-                if time.time() - self.pending[echo] >= 45:
+                if time.time() - self.pending[echo] >= 90:
                     await self.block(echo, 'Alexa did not return a fresh dashboard check-in after the last launch request.')
                 return
             # Record before calling Alexa, so concurrent/repeating watchdogs cannot repeat it.
