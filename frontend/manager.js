@@ -79,7 +79,8 @@ class StudioPanelLabManager extends HTMLElement {
     if (this.shadowRoot.querySelector('dialog')) return;
     const dialog = document.createElement('dialog');
     dialog.innerHTML = `<style>dialog{width:min(650px,90vw);max-height:85vh;background:var(--card-background-color);color:var(--primary-text-color);border-radius:14px;padding:22px}dialog::backdrop{background:#0009}label{display:block;margin:12px 0}input[type=url]{width:95%;padding:8px}button{margin:8px;padding:10px}</style>
-      <h2>Recovery protection</h2><p>Connection failures pause automatic reopening without speaking on the Echo. Recovery resumes after two healthy silent checks. A failed launch stays paused until the dashboard checks in or you retry.</p>
+      <h2>Recovery protection</h2><p>Connection failures pause automatic reopening without speaking on the Echo. Recovery resumes after two healthy silent checks. A failed launch pauses periodic retries; a fresh dashboard check-in, room entry, Echo reconnection or Retry recovery can rearm it. Startup waits for dependencies to settle.</p>
+      <h3>Startup and room entry</h3><p>Select each Echo’s recovery automation to supervise it after startup. Choose an optional room presence sensor to retry when someone enters. The automation’s existing on/off switch is respected.</p><div class="recovery-rooms"></div>
       <h3>Phone alerts</h3><div class="phones"></div>
       <label>Public Home Assistant address (blank uses Nabu Casa or your configured external address)<input class="url" type="url" placeholder="https://your-home-assistant-address"></label>
       <label><input class="local" type="checkbox"> Check the local Skill Host app (turn off for AWS Lambda hosting)</label>
@@ -91,6 +92,21 @@ class StudioPanelLabManager extends HTMLElement {
     try {
       const config=await this.home.callWS({type:'studio_panel_lab/recovery'});
       dialog.querySelector('.phones').innerHTML=config.available_phones.map(id=>`<label><input type="checkbox" value="${escapeHtml(id)}"${config.notify_services.includes(id)?' checked':''}> ${escapeHtml(id.replace('notify.mobile_app_','').replaceAll('_',' '))}</label>`).join('') || '<p>No Companion phone notification service is available. Add your phone with the Home Assistant Companion app. A Home Assistant notification is always created.</p>';
+      const roomRows=dialog.querySelector('.recovery-rooms');
+      const automationMap={...this.recovery,...config.recovery_automations};
+      const presenceMap=config.presence_sensors || {};
+      for (const echo of config.known_echoes || Object.keys(automationMap)) {
+        const row=document.createElement('fieldset');row.dataset.echo=echo;
+        const legend=document.createElement('legend');legend.textContent=this.home.states[echo]?.attributes.friendly_name || echo;row.append(legend);
+        for (const [kind,domain,label,selected] of [['automation','automation.','Recovery automation',automationMap[echo]],['presence','binary_sensor.','Room presence sensor',presenceMap[echo]]]) {
+          const field=document.createElement('label');field.textContent=label+' ';
+          const select=document.createElement('select');select.className=kind;select.setAttribute('aria-label',label+' for '+legend.textContent);
+          select.add(new Option('None',''));
+          for (const [id,state] of Object.entries(this.home.states).filter(([id])=>id.startsWith(domain))) select.add(new Option(state.attributes.friendly_name || id,id));
+          select.value=selected || '';field.append(select);row.append(field);
+        }
+        roomRows.append(row);
+      }
       dialog.querySelector('.url').value=config.public_url;
       dialog.querySelector('.local').checked=config.check_local_host;
       dialog.querySelector('.problem').textContent=config.problem || (Object.keys(config.blocked).length ? 'One or more displays are paused; retry them below.' : 'No outage is currently recorded.');
@@ -109,7 +125,7 @@ class StudioPanelLabManager extends HTMLElement {
       }
       status.textContent='Choose which phones receive one alert per outage. Phone delivery needs working internet access.';
       dialog.querySelector('.save').onclick=async()=>{
-        try {await this.home.callWS({type:'studio_panel_lab/recovery',config:{notify_services:[...dialog.querySelectorAll('.phones input:checked')].map(x=>x.value),public_url:dialog.querySelector('.url').value.trim(),check_local_host:dialog.querySelector('.local').checked}});status.textContent='Saved.';} catch(error){status.textContent=error.message||'Could not save.';}
+        try {await this.home.callWS({type:'studio_panel_lab/recovery',config:{recovery_automations:Object.fromEntries([...roomRows.children].filter(r=>r.querySelector('.automation').value).map(r=>[r.dataset.echo,r.querySelector('.automation').value])),presence_sensors:Object.fromEntries([...roomRows.children].filter(r=>r.querySelector('.presence').value).map(r=>[r.dataset.echo,r.querySelector('.presence').value])),notify_services:[...dialog.querySelectorAll('.phones input:checked')].map(x=>x.value),public_url:dialog.querySelector('.url').value.trim(),check_local_host:dialog.querySelector('.local').checked}});status.textContent='Saved.';} catch(error){status.textContent=error.message||'Could not save.';}
       };
     } catch(error){status.textContent=error.message||'Update the integration to use recovery protection.';}
   }
@@ -261,6 +277,7 @@ class StudioPanelLabManager extends HTMLElement {
       <p>On your Echo, say “Alexa, run routine” followed by the trigger phrase.</p>
       <label>Saved routine <select class="saved"></select></label>
       <form>
+        <label>Run on <select class="routine-echo"></select></label><p>Choose this Echo for room-specific actions. The same phrase can have different actions on each Echo. Shared routines apply to every Echo. Disable Alexa routines with the same trigger phrase if they intercept it.</p>
         <label>Trigger phrase <input class="phrase" required maxlength="100" placeholder="Chill out mode"></label>
         <div class="steps"></div>
         <div class="routine-buttons">
@@ -277,6 +294,10 @@ class StudioPanelLabManager extends HTMLElement {
     const form = dialog.querySelector('form');
     const saved = dialog.querySelector('.saved');
     const phrase = dialog.querySelector('.phrase');
+    const scope = dialog.querySelector('.routine-echo');
+    scope.replaceChildren(new Option('All Echo Shows (shared)', ''), ...Object.entries(this.home.states)
+      .filter(([id])=>id.startsWith('media_player.')).map(([id,state])=>new Option(state.attributes.friendly_name || id,id)));
+    const identity = r => JSON.stringify([r.phrase,r.echo_show || '']);
     const steps = dialog.querySelector('.steps');
     const status = dialog.querySelector('[role=status]');
     const remove = dialog.querySelector('.delete');
@@ -332,7 +353,8 @@ class StudioPanelLabManager extends HTMLElement {
       add.disabled = steps.children.length >= 12;
     };
     const edit = () => {
-      const routine = routines.find(({phrase}) => phrase === saved.value);
+      const routine = routines.find(r => identity(r) === saved.value);
+      scope.value = routine?.echo_show || '';
       phrase.value = routine?.phrase || '';
       remove.hidden = !routine;
       steps.replaceChildren();
@@ -341,7 +363,7 @@ class StudioPanelLabManager extends HTMLElement {
     };
     const refresh = (items, selected = '') => {
       routines = items.sort((a, b) => a.phrase.localeCompare(b.phrase));
-      saved.replaceChildren(option('', 'New routine'), ...routines.map(({phrase}) => option(phrase, phrase)));
+      saved.replaceChildren(option('', 'New routine'), ...routines.map(r => option(identity(r), r.phrase + ' — ' + (r.echo_show ? (this.home.states[r.echo_show]?.attributes.friendly_name || r.echo_show) : 'Shared'))));
       saved.value = selected;
       edit();
     };
@@ -363,7 +385,8 @@ class StudioPanelLabManager extends HTMLElement {
     add.onclick = () => addStep();
     remove.onclick = () => {
       if (saved.value && confirm(`Delete “${saved.value}”?`)) {
-        void update({delete: saved.value}, '', 'Routine deleted.');
+        const [name,echo] = JSON.parse(saved.value);
+        void update({delete: name, ...(echo ? {echo_show:echo} : {})}, '', 'Routine deleted.');
       }
     };
     form.onsubmit = (event) => {
@@ -377,8 +400,8 @@ class StudioPanelLabManager extends HTMLElement {
         entity_id: entity.value, action: action.value, ...(level.hidden ? {} : {level: Number(level.value)}),
       }));
       void update({
-        ...(saved.value ? {original: saved.value} : {}), routine: {phrase: name, steps: actionSteps},
-      }, name, 'Routine saved.');
+        ...(saved.value ? {original: JSON.parse(saved.value)[0], ...(JSON.parse(saved.value)[1] ? {original_echo_show:JSON.parse(saved.value)[1]} : {})} : {}), routine: {phrase: name, steps: actionSteps, ...(scope.value ? {echo_show:scope.value} : {})},
+      }, JSON.stringify([name,scope.value]), 'Routine saved.');
     };
     form.inert = true;
     saved.disabled = true;
