@@ -62,3 +62,7 @@ This update is independent of the hosting migration. Keep your current endpoint 
 The existing layout manager, stored settings, registration, routines, chime preferences, doorbell settings and recovery blueprint have not changed. Review [VOICE-CONTROL.md](VOICE-CONTROL.md) for the opt-in setting and examples.
 
 Validation includes baseline intent/touch-response parity (apart from the intentional artist addition), camera return and fresh-session cover sliders, 38 voice phrase variants, voice handoff restrictions, artist metadata/live updates, skill-host authentication and fragmented response forwarding, plus 17 Python checks covering the bridge and doorbell. These are automated regression checks; they do not certify every physical device or combination of third-party integrations. The new voice model also passed Amazon recognition checks on the existing private skill. YouTube playback/paused/home-screen detection remains unresolved and this release does not change it.
+
+## Update recovery protection to 0.3.7
+
+Follow the [quiet recovery upgrade steps](README.md#quiet-recovery-protection-integration-037): update the integration and manager, restart Home Assistant, and update the recovery blueprint (or use `studio_panel_lab.recover_display` in custom keep-alive automations). Choose Companion phone alerts in the manager. Existing layouts, camera settings, controls, shortcuts, chimes and YouTube holds are retained. Protection cannot silence a manual voice invocation or an old routine that still directly asks Alexa to open an unavailable skill.
