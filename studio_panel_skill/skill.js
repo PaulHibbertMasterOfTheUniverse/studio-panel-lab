@@ -210,6 +210,16 @@ function setSpotifyState(state,result){
   if(!state.playbackTargets && Number.isFinite(attrs.volume_level))state.volume=bounded(attrs.volume_level*100);
   return true;
 }
+function spotifyPlaybackIsPlaying(spotify, active){
+  const attrs=spotify?.attributes;
+  const known=['playing','paused','idle','standby','off'].includes(spotify?.state);
+  const sameSpeaker=attrs?.source && active?.device?.name
+    && normalizeSpeaker(attrs.source)===normalizeSpeaker(active.device.name);
+  const sameTrack=attrs?.media_title && active?.item?.name
+    && attrs.media_title.trim().toLowerCase()===active.item.name.trim().toLowerCase();
+  if(known && (!active || (sameSpeaker && sameTrack)))return spotify.state==='playing';
+  return typeof active?.is_playing==='boolean'?active.is_playing:spotify?.state==='playing';
+}
 async function syncSpeaker(state, live=false){
   const [speaker,spotify,nowPlaying]=await Promise.all([
     slotLookup(mediaTarget(state),state),lookup(config.spotify),
@@ -236,7 +246,7 @@ async function syncSpeaker(state, live=false){
     const source = active?.device?.name || spotify?.attributes?.source;
     const onDestination = !destination || active?.device?.id === destination
       || (source && normalizeSpeaker(source) === normalizeSpeaker(destination));
-    const isPlaying = typeof active?.is_playing === 'boolean' ? active.is_playing : spotify?.state === 'playing';
+    const isPlaying = spotifyPlaybackIsPlaying(spotify,active);
     state.spotifyPlaying = Boolean(onDestination && isPlaying);
   }
   if(Number.isFinite(speaker?.attributes?.volume_level))state.volume=bounded(speaker.attributes.volume_level*100);
@@ -1193,7 +1203,7 @@ exports.handler=async envelope=>{
       if (target) {
         if (demo || !config.bridge || !state.deviceQuery) return speech('Register this Echo in Studio Panel Lab first.');
         const queued = await ha('/api/voice/smart_home' + state.deviceQuery, {verb: 'volume ' + direction + ' on', target});
-        if (queued?.provider === 'home_assistant') return directSmartHomeReply(envelope, state, queued);
+        if (['home_assistant','studio_panel_lab'].includes(queued?.provider)) return directSmartHomeReply(envelope, state, queued);
         if (queued?.error) return speech(queued.error);
         const response = {shouldEndSession:true};
         if (queued?.chime !== false) {
@@ -1223,7 +1233,7 @@ exports.handler=async envelope=>{
     if (!demo && config.bridge && state.deviceQuery) {
       try {
         const queued = await ha('/api/voice/smart_home' + state.deviceQuery, command);
-        if (queued?.provider === 'home_assistant') return directSmartHomeReply(envelope, state, queued);
+        if (['home_assistant','studio_panel_lab'].includes(queued?.provider)) return directSmartHomeReply(envelope, state, queued);
         if (queued?.error) return speech(queued.error);
         return {
           version: '1.0',
@@ -1382,6 +1392,7 @@ exports.handler=async envelope=>{
     if(!demo&&config.bridge){
       const visibility=['foreground','background','hidden'].includes(args[1])?args[1]:'foreground';
       const page=pageFromEvent(request,state);
+      const hadPhotoSources=Boolean(state.photoSources?.length);
       const renewPhotos=page===2 && Date.now()-(state.photoLinksLoadedAt||0)>=720000
         && Date.now()-(state.photoRenewAttemptAt||0)>=30000;
       if(renewPhotos)state.photoRenewAttemptAt=Date.now();
@@ -1450,6 +1461,12 @@ exports.handler=async envelope=>{
           document:view(state,false,envelope.context.Viewport),datasources:{}
         }]}};
         commands.push(...closeSpotify(),setPage(pageOrder(state).indexOf(state.page),'studioPages','absolute'));
+      }
+      if(photoLinksRenewed && !hadPhotoSources && state.photoSources?.length){
+        return {version:'1.0',sessionAttributes:{panel:state},response:{directives:[{
+          type:'Alexa.Presentation.APL.RenderDocument',token:request.token,
+          document:view(state,false,envelope.context.Viewport),datasources:{}
+        }]}};
       }
       if(photoLinksRenewed){
         state.photoSources.forEach((url,index)=>commands.push(setValue('studioPhoto-'+index,'source',url)));
