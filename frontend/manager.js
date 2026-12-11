@@ -34,6 +34,7 @@ class StudioPanelLabManager extends HTMLElement {
 
   async perform(action, target, kind, enabled) {
     if (this.pending || !this.home) return;
+    if (action === 'protection') { await this.editRecoveryProtection(); return; }
     if (action === 'doorbell') { await this.editDoorbell(); return; }
     if (action === 'voice') { await this.editVoiceControl(); return; }
     if (action === 'routines') { await this.editRoutines(); return; }
@@ -42,7 +43,10 @@ class StudioPanelLabManager extends HTMLElement {
     this.message = '';
     this.render();
     try {
-      if (action === 'page') {
+      if (action === 'retry-recovery') {
+        await this.home.callWS({type:'studio_panel_lab/recovery', retry:target});
+        this.message = 'Recovery checked. If the connection is healthy, enabled recovery will try again.';
+      } else if (action === 'page') {
         await this.home.callService('studio_panel_lab', 'show_page', {
           echo_show: target, page: this.selection[target] || '1',
         });
@@ -69,6 +73,32 @@ class StudioPanelLabManager extends HTMLElement {
       this.pending = false;
       this.render();
     }
+  }
+
+  async editRecoveryProtection() {
+    if (this.shadowRoot.querySelector('dialog')) return;
+    const dialog = document.createElement('dialog');
+    dialog.innerHTML = `<style>dialog{width:min(650px,90vw);max-height:85vh;background:var(--card-background-color);color:var(--primary-text-color);border-radius:14px;padding:22px}dialog::backdrop{background:#0009}label{display:block;margin:12px 0}input[type=url]{width:95%;padding:8px}button{margin:8px;padding:10px}</style>
+      <h2>Recovery protection</h2><p>Connection failures pause automatic reopening without speaking on the Echo. Recovery resumes after two healthy silent checks. A failed launch stays paused until the dashboard checks in or you retry.</p>
+      <h3>Phone alerts</h3><div class="phones"></div>
+      <label>Public Home Assistant address (blank uses Nabu Casa or your configured external address)<input class="url" type="url" placeholder="https://your-home-assistant-address"></label>
+      <label><input class="local" type="checkbox"> Check the local Skill Host app (turn off for AWS Lambda hosting)</label>
+      <p class="problem"></p><p role="status">Loading…</p><button class="save">Save</button><button class="close">Close</button>`;
+    this.shadowRoot.append(dialog);dialog.showModal();
+    dialog.addEventListener('close',()=>{dialog.remove();this.render();});
+    dialog.querySelector('.close').onclick=()=>dialog.close();
+    const status=dialog.querySelector('[role=status]');
+    try {
+      const config=await this.home.callWS({type:'studio_panel_lab/recovery'});
+      dialog.querySelector('.phones').innerHTML=config.available_phones.map(id=>`<label><input type="checkbox" value="${escapeHtml(id)}"${config.notify_services.includes(id)?' checked':''}> ${escapeHtml(id.replace('notify.mobile_app_','').replaceAll('_',' '))}</label>`).join('') || '<p>No Companion phone notification service is available. Add your phone with the Home Assistant Companion app. A Home Assistant notification is always created.</p>';
+      dialog.querySelector('.url').value=config.public_url;
+      dialog.querySelector('.local').checked=config.check_local_host;
+      dialog.querySelector('.problem').textContent=config.problem || (Object.keys(config.blocked).length ? 'One or more displays are paused; use Retry recovery on their card.' : 'No outage is currently recorded.');
+      status.textContent='Choose which phones receive one alert per outage. Phone delivery needs working internet access.';
+      dialog.querySelector('.save').onclick=async()=>{
+        try {await this.home.callWS({type:'studio_panel_lab/recovery',config:{notify_services:[...dialog.querySelectorAll('.phones input:checked')].map(x=>x.value),public_url:dialog.querySelector('.url').value.trim(),check_local_host:dialog.querySelector('.local').checked}});status.textContent='Saved.';} catch(error){status.textContent=error.message||'Could not save.';}
+      };
+    } catch(error){status.textContent=error.message||'Update the integration to use recovery protection.';}
   }
 
   async editVoiceControl() {
@@ -580,6 +610,8 @@ class StudioPanelLabManager extends HTMLElement {
     const cards = devices.map(({echo, state}) => {
       const automation = this.recovery[echo];
       const recovery = automation?.startsWith(recoveryPrefix) ? states[automation]?.state : undefined;
+      const guard = states['sensor.studio_panel_lab_recovery'];
+      const pauseReason = guard?.attributes.problem || guard?.attributes.paused_echoes?.[echo];
       const page = state.attributes.page;
       const chimes = state.attributes.chimes;
       const chimeButton = (kind, label) => {
@@ -598,9 +630,10 @@ class StudioPanelLabManager extends HTMLElement {
           </select>
           <button class="secondary" data-action="layout" data-target="${escapeHtml(echo)}"${disabled}>Edit layout</button>
           <button data-action="page" data-target="${escapeHtml(echo)}"${disabled}>Show page</button>
+          ${pauseReason ? `<p>${escapeHtml(pauseReason)}</p><button class="secondary" data-action="retry-recovery" data-target="${escapeHtml(echo)}"${disabled}>Retry recovery</button>` : ''}
           ${chimeButton('music', 'Music chime')}
           ${chimeButton('smart_home', 'Smart-home chime')}
-          ${['on','off'].includes(recovery) ? `<button class="secondary" data-action="recovery" data-target="${escapeHtml(automation)}"${disabled}>Recovery ${recovery}</button>` : ''}
+          ${['on','off'].includes(recovery) ? `<button class="secondary" data-action="recovery" data-target="${escapeHtml(automation)}"${disabled}>Recovery ${pauseReason && recovery === 'on' ? 'paused' : recovery}</button>` : ''}
         </div>
       </section>`;
     }).join('');
@@ -619,6 +652,7 @@ class StudioPanelLabManager extends HTMLElement {
     </style>
     <ha-card>
       <h1>Studio Panel Lab</h1>
+      <button class="secondary" data-action="protection"${disabled}>Recovery protection and phone alerts</button>
       ${cards || '<p>No display has checked in yet.</p>'}
       <section>
         <h2>Doorbell</h2>
