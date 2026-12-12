@@ -13,6 +13,14 @@ This repository is the **manual setup baseline**. Start with one Echo and one li
 | Per-Echo recovery | `home_assistant/blueprints/display_recovery.yaml` |
 | Guided setup | [INSTALL-WITH-CHATGPT.md](INSTALL-WITH-CHATGPT.md) |
 
+## Show-speaker acknowledgements and faster handoffs (0.3.9)
+
+With the local Skill Host and Alexa Media Player notification service available, successful smart-home and music requests address the registered Echo Show explicitly for their acknowledgement. The original skill reply tone is suppressed to avoid duplicates. Music keeps its short playback tone; smart-home actions use the routine tone, which has been raised to a more audible level. The existing per-display **Music chime** and **Smart-home chime** switches still apply. Audio uses the Show’s own current volume; the integration does not change music speaker selection or force a volume on every request.
+
+The added acknowledgement delay is now 0.15 seconds, and the native Alexa handoff uses a short 0.35-second gap rather than a fixed two-second wait. Alexa and the music service can still add response time. On the legacy hosted-skill route, or without the notification service/public HTTPS address, the original skill-response acknowledgement remains the fallback.
+
+**Upgrade:** update the integration and Skill Host app to 0.3.9, then restart Home Assistant and rebuild/restart the app so the updated sound is included. Keep your existing private connection, skill ID, registrations and layouts. No Alexa interaction-model rebuild or re-pairing is needed. For the legacy hosted route, keep **Check the local Skill Host app** disabled in recovery settings as documented below.
+
 ## Room-specific routines and restart recovery (0.3.8)
 
 In **Recovery protection and phone alerts**, select the recovery automation for each registered Echo. The integration supervises those enabled automations after Home Assistant starts and whenever the Echo reconnects. Startup allows 90 seconds for cloud and Alexa connections to settle. Optionally select a room presence sensor: an off-to-on change gives that room one fresh recovery attempt if a previous launch went unconfirmed. Existing YouTube holds and automation on/off switches are respected. A failed launch pauses periodic requests and alerts your selected phones, avoiding repeated spoken errors. Amazon or network outages can still prevent a dashboard opening; the manager reports that failure rather than promising an always-visible screen.
@@ -147,6 +155,7 @@ The stock bridge only exposes explicitly configured controls and media entities.
 - **Skill absent or Alexa Home opens:** check the Amazon account, skill invocation name and Echo language. Use **Test → Development** and confirm that the matching locale was built.
 - **Demo works but no display is discovered:** check the app’s private connection file, the Alexa fingerprint, key and HTTPS address. Look for connection errors in the skill logs and Home Assistant logs.
 - **Dashboard closes:** check the matching display sensor and the watchdog’s Home Assistant Activity entries. Disable an older automation that reopens a competing dashboard on the same Echo while testing this one.
+- **Camera becomes diagonal:** in **Edit layout**, select fixed **0°** rotation for an already upright camera instead of **Auto**. Auto allows FFmpeg to rotate the video using stream metadata; fixed rotation disables that automatic transform. Save/apply on every Show using that camera and allow the old stream connection to close before judging the result. Compare preview and full-screen video. Doorbell takeover retains the display’s rotation when it uses the same camera. Use another fixed angle only for a camera that is physically mounted sideways; this is a per-display setting, not a reason to rotate everyone’s camera.
 
 ## Voice controls
 
