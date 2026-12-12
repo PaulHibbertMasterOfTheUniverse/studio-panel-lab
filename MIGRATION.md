@@ -66,3 +66,11 @@ Validation includes baseline intent/touch-response parity (apart from the intent
 ## Update recovery protection to 0.3.7
 
 Follow the [quiet recovery upgrade steps](README.md#quiet-recovery-protection-integration-037): update the integration and manager, restart Home Assistant, and update the recovery blueprint (or use `studio_panel_lab.recover_display` in custom keep-alive automations). Choose Companion phone alerts in the manager. Existing layouts, camera settings, controls, shortcuts, chimes and YouTube holds are retained. Protection cannot silence a manual voice invocation or an old routine that still directly asks Alexa to open an unavailable skill.
+
+## Acknowledgement and timing update (0.3.9)
+
+Update the integration and local Skill Host app, restart Home Assistant, and rebuild/restart the app to load the louder routine tone. Existing installations keep their skill ID, saved controls, room mappings, camera and doorbell settings, and per-display chime switches. No model rebuild or registration reset is required.
+
+For local hosting with Alexa Media Player notifications available, acknowledgements explicitly target the registered Show. They use its current volume, independently of the configured music player, and suppress the duplicate skill-response tone. The short acknowledgement delay and native handoff gap have been reduced; external Alexa/Spotify response time still varies. Legacy hosted deployments retain skill-response audio when local-host checking is disabled. See the [0.3.9 release notes](README.md#show-speaker-acknowledgements-and-faster-handoffs-039) for details.
+
+If an existing camera view intermittently becomes diagonal, see [camera troubleshooting](README.md#troubleshooting). Existing rotation settings are preserved during upgrades; choose fixed 0° in each affected display layout for an upright camera rather than relying on stream rotation metadata.

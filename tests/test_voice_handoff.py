@@ -12,6 +12,7 @@ method=next(n for node in module.body if isinstance(node,ast.ClassDef) for n in 
 namespace={'web':web,'re':re,'DOMAIN':'studio_panel_lab','display_chimes':lambda runtime,echo:{'smart_home':True},'select_routine':lambda routines,phrase,echo:None,'routine_key':lambda s:' '.join(s.casefold().split()),'execute_routine':AsyncMock(),'routine_service':lambda s:s,'execute_direct_voice':AsyncMock(),'HomeAssistantError':RuntimeError}
 routine_namespace = {}
 exec((Path(__file__).parents[1]/'custom_components/studio_panel_lab/routines.py').read_text(), routine_namespace)
+namespace['show_chime'] = AsyncMock(side_effect=lambda hass, echo, enabled: enabled)
 namespace['select_routine'] = routine_namespace['select_routine']
 exec(compile(ast.Module(body=[method],type_ignores=[]),'voice_smart_home','exec'),namespace)
 class VoiceHandoffTests(unittest.IsolatedAsyncioTestCase):

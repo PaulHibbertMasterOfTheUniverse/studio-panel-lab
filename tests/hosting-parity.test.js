@@ -6,8 +6,12 @@ const cp=require('node:child_process');
 const path=require('node:path');
 const os=require('node:os');
 const root=path.join(__dirname,'..');
+class FixtureDate extends Date {
+ constructor(...args){super(...(args.length ? args : [1700000000000]));}
+ static now(){return 1700000000000;}
+}
 function load(source,env={}){
- const ctx={require,process:{env},exports:{},console,URL,Buffer,setTimeout,clearTimeout};
+ const ctx={require,process:{env},exports:{},console,URL,Buffer,setTimeout,clearTimeout,Date:FixtureDate};
  vm.createContext(ctx);vm.runInContext(source+'\nexports.testing={loadConnection,config};',ctx);return ctx;
 }
 // The artist line is an intentional addition to the baseline presentation.
