@@ -13,6 +13,12 @@ This repository is the **manual setup baseline**. Start with one Echo and one li
 | Per-Echo recovery | `home_assistant/blueprints/display_recovery.yaml` |
 | Guided setup | [INSTALL-WITH-CHATGPT.md](INSTALL-WITH-CHATGPT.md) |
 
+## Playlist dashboard return (integration 0.3.10)
+
+Voice play and shuffle requests now explicitly reopen Studio Panel Lab on the registered Echo after handing music to Alexa. Previously they relied on the recovery watchdog; a paused watchdog could leave the Echo on Alexa Home. The music return uses the same three-second reopening delay as other native handoffs and respects an active YouTube hold. This corrects the skipped return step; it cannot guarantee that Amazon accepts every launch command.
+
+**Upgrade:** replace the integration folder with 0.3.10, check the Home Assistant configuration, and restart Home Assistant. The Skill Host app remains at 0.3.9. No interaction-model rebuild or re-pairing is needed for this integration-only fix. Existing display settings and music targets are retained.
+
 ## Show-speaker acknowledgements and faster handoffs (0.3.9)
 
 With the local Skill Host and Alexa Media Player notification service available, successful smart-home and music requests address the registered Echo Show explicitly for their acknowledgement. The original skill reply tone is suppressed to avoid duplicates. Music keeps its short playback tone; smart-home actions use the routine tone, which has been raised to a more audible level. The existing per-display **Music chime** and **Smart-home chime** switches still apply. Audio uses the Show’s own current volume; the integration does not change music speaker selection or force a volume on every request.

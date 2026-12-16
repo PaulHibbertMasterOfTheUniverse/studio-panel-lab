@@ -83,3 +83,60 @@ class VoiceHandoffTests(unittest.IsolatedAsyncioTestCase):
         result = await namespace['voice_smart_home'](view, self.request('run', 'chill out mode'))
         self.assertFalse(result['queued'])
         view.relay_alexa_command.assert_not_called()
+
+
+# Exercise the actual voice endpoint and relay together, without contacting Alexa.
+import asyncio
+from unittest.mock import Mock
+playback_method=next(n for node in module.body if isinstance(node,ast.ClassDef) for n in node.body if isinstance(n,ast.AsyncFunctionDef) and n.name=='voice_playback')
+relay_method=next(n for node in module.body if isinstance(node,ast.ClassDef) for n in node.body if isinstance(n,ast.AsyncFunctionDef) and n.name=='relay_alexa_command')
+
+class PlaylistReturnTests(unittest.IsolatedAsyncioTestCase):
+    async def run_request(self, action='play', hold=False, enabled=True, bound=True, fail=False):
+        tasks=[]
+        services=SimpleNamespace(async_call=AsyncMock(side_effect=RuntimeError('relay failed') if fail else None))
+        def queue(coro):
+            tasks.append(asyncio.create_task(coro))
+        ns={'web':web,'re':re,'DOMAIN':'studio_panel_lab','HomeAssistantError':RuntimeError,
+            'display_chimes':lambda runtime,echo:{'music':True},'show_chime':AsyncMock(return_value=False),
+            'asyncio':SimpleNamespace(sleep=AsyncMock()),'_LOGGER':Mock()}
+        exec(compile(ast.Module(body=[playback_method,relay_method],type_ignores=[]),'playlist_return','exec'),ns)
+        view=SimpleNamespace(allow_voice_music=enabled,spotify_entity=None,json=lambda data:data,
+            hass=SimpleNamespace(services=services,async_create_task=queue,data={'studio_panel_lab':{
+                'echo_bindings':{'device':'media_player.test_show'} if bound else {},
+                'youtube':SimpleNamespace(active=lambda echo:hold)}}))
+        view.relay_alexa_command=lambda *a,**kw:ns['relay_alexa_command'](view,*a,**kw)
+        req=SimpleNamespace(query={'device':'device'},content_type='application/json',content_length=80,
+            json=AsyncMock(return_value={'query':'test playlist','action':action}))
+        try:
+            result=await ns['voice_playback'](view,req,'music')
+            if tasks:await asyncio.gather(*tasks)
+            return result,services.async_call.call_args_list,ns
+        finally:
+            for task in tasks:
+                if not task.done():task.cancel()
+
+    async def test_play_and_shuffle_reopen_the_originating_show(self):
+        for action in ['play','shuffle']:
+            with self.subTest(action=action):
+                result,calls,ns=await self.run_request(action)
+                self.assertTrue(result['queued'])
+                self.assertEqual(len(calls),2)
+                self.assertEqual(calls[0].args[2]['media']['media_content_id'],action+' test playlist')
+                self.assertEqual(calls[1].args[2]['media']['media_content_id'],'open studio panel lab')
+                self.assertTrue(all(c.args[2]['entity_id']=='media_player.test_show' for c in calls))
+                self.assertEqual([c.args[0] for c in ns['asyncio'].sleep.call_args_list],[0.35,3])
+
+    async def test_youtube_hold_suppresses_the_return(self):
+        _,calls,_=await self.run_request(hold=True)
+        self.assertEqual(len(calls),1)
+        self.assertEqual(calls[0].args[2]['media']['media_content_id'],'play test playlist')
+
+    async def test_disabled_or_unregistered_requests_never_dispatch(self):
+        for kw in [{'enabled':False},{'bound':False}]:
+            with self.subTest(kw=kw):
+                with self.assertRaises(web.HTTPForbidden):await self.run_request(**kw)
+
+    async def test_failed_music_dispatch_does_not_send_an_extra_command(self):
+        _,calls,_=await self.run_request(fail=True)
+        self.assertEqual(len(calls),1)
