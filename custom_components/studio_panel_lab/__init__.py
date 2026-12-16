@@ -703,7 +703,7 @@ class PanelView(HomeAssistantView):
             query, re.IGNORECASE,
         ):
             raise web.HTTPBadRequest()
-        self.hass.async_create_task(self.relay_alexa_command(echo, f"{action} {query}"))
+        self.hass.async_create_task(self.relay_alexa_command(echo, f"{action} {query}", reopen_dashboard=True))
         return self.json({"queued": True, "chime": await show_chime(self.hass, echo, display_chimes(self.hass.data[DOMAIN], echo)["music"], sound="padd_3.mp3")})
 
     async def voice_smart_home(self, request):
