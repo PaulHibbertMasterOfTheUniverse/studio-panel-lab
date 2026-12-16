@@ -78,3 +78,7 @@ If an existing camera view intermittently becomes diagonal, see [camera troubles
 ## Playlist return correction (integration 0.3.10)
 
 Update the Home Assistant integration to 0.3.10 and restart Home Assistant after checking its configuration. Normal voice play and shuffle requests now request a dashboard return on their registered Echo instead of relying solely on watchdog recovery. The existing YouTube hold still prevents an automatic reopen. The Skill Host app stays at 0.3.9; this fix requires no model rebuild, endpoint change, registration reset or layout changes. Physical verification of a complete playlist request and dashboard return remains outstanding on the reference installation; the relay and return paths are covered by automated checks.
+
+## Recovery confirmation correction (integration 0.3.11)
+
+Update the integration and restart Home Assistant after a configuration check. Authenticated foreground reports from a registered display now confirm its launch immediately, so a later background report cannot erase that success before the periodic recovery check. Genuine unconfirmed launches still pause repeated requests after 90 seconds. The correction does not clear a global connection outage or another display's pause. The Skill Host remains at 0.3.9; existing settings, registrations and layouts are retained.
