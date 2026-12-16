@@ -54,6 +54,35 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         self.foreground();await self.guard.tick(None)
         self.assertNotIn(self.echo,self.guard.blocked)
         self.assertIn('media_player.other',self.guard.blocked)
+    async def test_success_is_retained_when_display_backgrounds_before_tick(self):
+        await self.guard.request(self.echo)
+        self.foreground()
+        await self.guard.dashboard_reported(self.echo, 'foreground')
+        self.states['sensor.test'].state = 'background'
+        await self.guard.tick(None)
+        self.assertFalse(self.guard.pending)
+        self.assertFalse(self.guard.blocked)
+        self.guard.notify.assert_not_awaited()
+
+    async def test_report_unblocks_only_registered_origin_without_clearing_outage(self):
+        self.guard.blocked = {self.echo: 'failed', 'media_player.other': 'failed'}
+        self.guard.pending = {self.echo: 1, 'media_player.other': 1}
+        self.guard.problem = 'cloud unavailable'
+        await self.guard.dashboard_reported(self.echo, 'foreground')
+        self.assertNotIn(self.echo, self.guard.blocked)
+        self.assertNotIn(self.echo, self.guard.pending)
+        self.assertIn('media_player.other', self.guard.blocked)
+        self.assertIn('media_player.other', self.guard.pending)
+        self.assertEqual(self.guard.problem, 'cloud unavailable')
+
+    async def test_background_hidden_and_unregistered_reports_cannot_acknowledge(self):
+        self.guard.pending[self.echo] = 1
+        for visibility in ('background', 'hidden'):
+            await self.guard.dashboard_reported(self.echo, visibility)
+        await self.guard.dashboard_reported('media_player.unknown', 'foreground')
+        self.assertEqual(self.guard.pending, {self.echo: 1})
+        self.guard.store.async_save.assert_not_awaited()
+
     async def test_transport_exception_blocks_without_repeating(self):
         self.hass.services.async_call.side_effect=RuntimeError('private exception URL')
         await self.guard.request(self.echo);await self.guard.request(self.echo)
