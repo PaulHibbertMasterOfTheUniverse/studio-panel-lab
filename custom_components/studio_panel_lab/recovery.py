@@ -264,6 +264,16 @@ class RecoveryGuard:
                     time.time() - panel.last_reported.timestamp() < 12 and
                     panel.last_reported.timestamp() >= after)
 
+    async def dashboard_reported(self, echo, visibility):
+        """Record an authenticated check-in before a later state can replace it."""
+        if visibility != 'foreground' or echo not in self.sensors:
+            return
+        changed = echo in self.pending or echo in self.blocked
+        self.pending.pop(echo, None)
+        self.blocked.pop(echo, None)
+        if changed:
+            await self.save()
+
     async def block(self, echo, reason):
         self.pending.pop(echo, None)
         if echo not in self.blocked:
