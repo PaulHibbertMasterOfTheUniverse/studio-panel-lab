@@ -13,6 +13,12 @@ This repository is the **manual setup baseline**. Start with one Echo and one li
 | Per-Echo recovery | `home_assistant/blueprints/display_recovery.yaml` |
 | Guided setup | [INSTALL-WITH-CHATGPT.md](INSTALL-WITH-CHATGPT.md) |
 
+## Recovery confirmation correction (integration 0.3.11)
+
+A successful foreground dashboard check-in now immediately confirms its pending launch and clears that display's launch-failure pause. Previously the 30-second recovery check could miss a successful check-in if the dashboard had already moved into the background, causing a false failure notification after 90 seconds. Background and hidden reports cannot confirm a launch; connection-outage handling and protection against repeated failed launches remain in place.
+
+**Upgrade:** replace the integration folder with 0.3.11, check the Home Assistant configuration, and restart Home Assistant. The Skill Host app remains at 0.3.9. No model rebuild, re-pairing or layout changes are required.
+
 ## Playlist dashboard return (integration 0.3.10)
 
 Voice play and shuffle requests now explicitly reopen Studio Panel Lab on the registered Echo after handing music to Alexa. Previously they relied on the recovery watchdog; a paused watchdog could leave the Echo on Alexa Home. The music return uses the same three-second reopening delay as other native handoffs and respects an active YouTube hold. This corrects the skipped return step; it cannot guarantee that Amazon accepts every launch command.
