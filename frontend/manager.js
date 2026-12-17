@@ -190,18 +190,23 @@ class StudioPanelLabManager extends HTMLElement {
       fieldset{border:1px solid var(--divider-color);border-radius:10px;display:grid;gap:10px}
       input{font:inherit;padding:8px;color:inherit;background:transparent;border:1px solid var(--divider-color);border-radius:8px}
       .buttons{display:flex;gap:10px}
-    </style><h1>Doorbell takeover</h1><p>Show a full-screen camera when your doorbell rings, then return to a dashboard page.</p>
+    </style><h1>Doorbell takeover</h1><p>Show a full-screen camera on a doorbell press, person detection, or both, then return to a dashboard page.</p>
       <p role="status">Loading settings…</p><form hidden>
       <label class="check"><input name="enabled" type="checkbox"> Enable doorbell takeover</label>
+      <fieldset><legend>Open camera when</legend>
+      <label class="check"><input name="ring_enabled" type="checkbox"> Doorbell pressed</label>
       <label>Doorbell trigger <select name="trigger"></select></label>
       <label>Trigger state <input name="trigger_state" value="on" maxlength="64" required></label>
       <small>For a binary sensor or helper, enter the ringing state (usually on). An event entity triggers on each new event.</small>
+      <label class="check"><input name="person_enabled" type="checkbox"> Person detected</label>
+      <label>Person-detection sensor <select name="person_trigger"></select></label>
+      <small>Choose the camera’s person-detection sensor, rather than general motion. A new off-to-on detection opens the camera.</small></fieldset>
       <label>Camera <select name="camera"></select></label>
       <fieldset><legend>Target Echo Shows</legend><div class="targets"></div></fieldset>
       <label>Zoom (%) <input name="zoom" type="number" min="100" max="200" step="1" value="125" required></label>
       <label>Display duration (seconds) <input name="duration" type="number" min="5" max="300" step="1" value="30" required></label>
       <label>Return dashboard <select name="return_page">${pages.map((page,i)=>`<option value="${i+1}">${escapeHtml(page)}</option>`).join('')}</select></label>
-      <small>A second ring restarts the timer. Disable any older doorbell takeover automation when switching to these settings.</small>
+      <small>Another selected trigger restarts the timer. Disable any older doorbell takeover automation when switching to these settings.</small>
       <div class="buttons"><button type="submit">Save settings</button><button class="secondary close" type="button">Close</button></div>
       </form>`;
     this.shadowRoot.append(dialog);
@@ -225,8 +230,22 @@ class StudioPanelLabManager extends HTMLElement {
         field(name).value = selected || '';
       };
       picker('trigger',['binary_sensor','input_boolean','event']);
+      picker('person_trigger',['binary_sensor','input_boolean']);
       picker('camera',['camera']);
       field('enabled').checked = config.enabled;
+      field('ring_enabled').checked = config.ring_enabled !== false;
+      field('person_enabled').checked = config.person_enabled === true;
+      const updateTriggers = () => {
+        const ring = field('ring_enabled').checked;
+        const person = field('person_enabled').checked;
+        field('trigger').disabled = !ring;
+        field('trigger_state').disabled = !ring;
+        field('trigger').required = ring && field('enabled').checked;
+        field('person_trigger').disabled = !person;
+        field('person_trigger').required = person && field('enabled').checked;
+      };
+      ['enabled','ring_enabled','person_enabled'].forEach(name=>field(name).onchange=updateTriggers);
+      updateTriggers();
       ['trigger_state','zoom','duration','return_page'].forEach(name=>field(name).value=config[name]);
       dialog.querySelector('.targets').innerHTML = [...new Set([...result.targets,...config.targets])].map(id=>
         `<label class="check"><input type="checkbox" name="target" value="${escapeHtml(id)}"${config.targets.includes(id)?' checked':''}>
@@ -238,7 +257,12 @@ class StudioPanelLabManager extends HTMLElement {
         const save = form.querySelector('[type=submit]');
         save.disabled = true;
         try {
+          if(field('enabled').checked && !field('ring_enabled').checked && !field('person_enabled').checked) {
+            throw new Error('Select doorbell press, person detected, or both.');
+          }
           await ws({config:{enabled:field('enabled').checked, trigger:field('trigger').value||null,
+            ring_enabled:field('ring_enabled').checked, person_enabled:field('person_enabled').checked,
+            person_trigger:field('person_trigger').value||null,
             trigger_state:field('trigger_state').value.trim(), camera:field('camera').value||null,
             targets:[...form.querySelectorAll('[name=target]:checked')].map(input=>input.value),
             zoom:Number(field('zoom').value), duration:Number(field('duration').value), return_page:Number(field('return_page').value)}});
