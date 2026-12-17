@@ -17,10 +17,14 @@ from homeassistant.helpers.storage import Store
 _LOGGER = logging.getLogger(__name__)
 DOMAIN = "studio_panel_lab"
 DEFAULTS = {"enabled": False, "trigger": None, "trigger_state": "on",
+            "ring_enabled": True, "person_enabled": False, "person_trigger": None,
             "camera": None, "targets": [], "zoom": 125, "duration": 30, "return_page": 1}
 SCHEMA = vol.Schema({
     vol.Required("enabled"): bool,
     vol.Required("trigger"): vol.Any(None, cv.entity_id),
+    vol.Optional("ring_enabled", default=True): bool,
+    vol.Optional("person_enabled", default=False): bool,
+    vol.Optional("person_trigger", default=None): vol.Any(None, cv.entity_id),
     vol.Required("trigger_state"): vol.All(str, str.strip, vol.Length(min=1, max=64)),
     vol.Required("camera"): vol.Any(None, cv.entity_id),
     vol.Required("targets"): vol.All([cv.entity_id], vol.Length(max=20)),
@@ -88,10 +92,19 @@ class DoorbellTakeover:
             return
         if not self.allowed:
             raise ValueError("Enable camera access in the Studio Panel Lab configuration first.")
-        trigger, camera = config["trigger"], config["camera"]
-        if (not trigger or trigger.split(".", 1)[0] not in {"binary_sensor", "input_boolean", "event"}
-                or self.hass.states.get(trigger) is None):
-            raise ValueError("Choose an available doorbell sensor, event entity or toggle helper.")
+        camera = config["camera"]
+        if not config["ring_enabled"] and not config["person_enabled"]:
+            raise ValueError("Select doorbell press, person detected, or both.")
+        if config["ring_enabled"]:
+            trigger = config["trigger"]
+            if (not trigger or trigger.split(".", 1)[0] not in {"binary_sensor", "input_boolean", "event"}
+                    or self.hass.states.get(trigger) is None):
+                raise ValueError("Choose an available doorbell sensor, event entity or toggle helper.")
+        if config["person_enabled"]:
+            person = config["person_trigger"]
+            if (not person or person.split(".", 1)[0] not in {"binary_sensor", "input_boolean"}
+                    or self.hass.states.get(person) is None):
+                raise ValueError("Choose an available person-detection binary sensor or toggle helper.")
         if not camera or not camera.startswith("camera.") or self.hass.states.get(camera) is None:
             raise ValueError("Choose an available camera.")
         if not config["targets"] or len(set(config["targets"])) != len(config["targets"]):
@@ -105,9 +118,14 @@ class DoorbellTakeover:
         if self.unsubscribe:
             self.unsubscribe()
             self.unsubscribe = None
-        if self.config["enabled"] and self.config["trigger"]:
+        triggers = []
+        if self.config["ring_enabled"] and self.config["trigger"]:
+            triggers.append(self.config["trigger"])
+        if self.config["person_enabled"] and self.config["person_trigger"]:
+            triggers.append(self.config["person_trigger"])
+        if self.config["enabled"] and triggers:
             self.unsubscribe = async_track_state_change_event(
-                self.hass, [self.config["trigger"]], self.changed)
+                self.hass, list(dict.fromkeys(triggers)), self.changed)
 
     @callback
     def changed(self, event):
@@ -116,8 +134,14 @@ class DoorbellTakeover:
             return
         if new.state in {"unknown", "unavailable"} or old.state == new.state:
             return
-        is_event = self.config["trigger"].startswith("event.")
-        if not is_event and new.state != self.config["trigger_state"]:
+        if not self.config["enabled"]:
+            return
+        entity = event.data.get("entity_id")
+        ring = (self.config["ring_enabled"] and entity == self.config["trigger"]
+                and (entity.startswith("event.") or new.state == self.config["trigger_state"]))
+        person = (self.config["person_enabled"] and entity == self.config["person_trigger"]
+                  and old.state == "off" and new.state == "on")
+        if not ring and not person:
             return
         try:
             self.validate(self.config)
