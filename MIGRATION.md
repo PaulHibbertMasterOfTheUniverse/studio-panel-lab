@@ -82,3 +82,7 @@ Update the Home Assistant integration to 0.3.10 and restart Home Assistant after
 ## Recovery confirmation correction (integration 0.3.11)
 
 Update the integration and restart Home Assistant after a configuration check. Authenticated foreground reports from a registered display now confirm its launch immediately, so a later background report cannot erase that success before the periodic recovery check. Genuine unconfirmed launches still pause repeated requests after 90 seconds. The correction does not clear a global connection outage or another display's pause. The Skill Host remains at 0.3.9; existing settings, registrations and layouts are retained.
+
+## Optional person-triggered camera takeover (integration 0.3.12)
+
+Update the integration's `doorbell.py` and manager JavaScript, check the configuration, restart Home Assistant and refresh the manager resource URL to `/local/studio-panel-lab-manager.js?v=0.3.12`. No Alexa code or interaction-model changes are needed for these additional trigger options. Existing settings migrate to Doorbell pressed selected and Person detected unselected. Administrators can then select either or both in Configure doorbell takeover and choose their own camera person-detection sensor. The selected targets, zoom, duration and return page apply to both triggers.
