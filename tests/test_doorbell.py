@@ -63,6 +63,53 @@ class DoorbellTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(vol.Invalid):namespace['SCHEMA'](dict(self.config,zoom=250))
         with self.assertRaises(vol.Invalid):namespace['SCHEMA'](dict(self.config,duration=0))
 
+    async def test_existing_settings_migrate_to_ring_only(self):
+        legacy = {k:v for k,v in self.config.items() if k not in {'ring_enabled','person_enabled','person_trigger'}}
+        self.door.store.async_load.return_value = legacy
+        await self.door.setup()
+        self.assertTrue(self.door.config['ring_enabled'])
+        self.assertFalse(self.door.config['person_enabled'])
+        self.assertIsNone(self.door.config['person_trigger'])
+
+    async def test_checkbox_combinations_route_only_selected_triggers(self):
+        self.door.run = AsyncMock()
+        for ring,person in [(True,False),(False,True),(True,True)]:
+            self.door.config = dict(self.config, ring_enabled=ring, person_enabled=person,
+                                    person_trigger='binary_sensor.person')
+            self.door.validate(self.door.config)
+            for entity,expected in [('binary_sensor.doorbell',ring),('binary_sensor.person',person),('binary_sensor.other',False)]:
+                self.door.active.clear()
+                self.door.changed(SimpleNamespace(data={'entity_id':entity,
+                    'old_state':SimpleNamespace(state='off'),'new_state':SimpleNamespace(state='on')}))
+                self.assertEqual(bool(self.door.active),expected,(ring,person,entity))
+                await asyncio.gather(*self.door.tasks.values())
+                self.door.tasks.clear()
+        with self.assertRaises(ValueError):
+            self.door.validate(dict(self.config,ring_enabled=False,person_enabled=False))
+
+    async def test_person_only_needs_no_ring_entity_and_rejects_wrong_sensor(self):
+        config=dict(self.config,ring_enabled=False,trigger=None,person_enabled=True,person_trigger='binary_sensor.person')
+        self.door.validate(config)
+        for person in (None,'sensor.wrong','event.motion'):
+            with self.assertRaises(ValueError):self.door.validate(dict(config,person_trigger=person))
+
+    async def test_person_attribute_reset_and_clear_do_not_trigger(self):
+        self.door.config=dict(self.config,ring_enabled=False,person_enabled=True,person_trigger='binary_sensor.person')
+        for old,new in [(None,'on'),('unknown','on'),('unavailable','on'),('on','on'),('on','off')]:
+            self.door.changed(SimpleNamespace(data={'entity_id':'binary_sensor.person',
+                'old_state':SimpleNamespace(state=old) if old else None,'new_state':SimpleNamespace(state=new)}))
+        self.assertFalse(self.door.active)
+        self.hass.services.async_call.assert_not_awaited()
+
+    async def test_subscriptions_follow_selected_triggers(self):
+        tracker=namespace['async_track_state_change_event']
+        for ring,person,expected in [(True,False,['binary_sensor.doorbell']),
+                (False,True,['binary_sensor.person']),(True,True,['binary_sensor.doorbell','binary_sensor.person'])]:
+            self.door.config=dict(self.config,ring_enabled=ring,person_enabled=person,person_trigger='binary_sensor.person')
+            tracker.reset_mock();self.door.listen()
+            self.assertEqual(tracker.call_args.args[1],expected)
+        self.door.config['enabled']=False;tracker.reset_mock();self.door.listen();tracker.assert_not_called()
+
     async def test_temporary_camera_is_scoped_and_layout_is_unchanged(self):
         self.door.active['media_player.echo']=self.config
         effective=self.door.layout('media_player.echo',self.layout)
@@ -110,7 +157,7 @@ class DoorbellTests(unittest.IsolatedAsyncioTestCase):
     async def test_second_ring_restarts_timer_without_early_return(self):
         # A very short duration verifies that a cancelled run cannot return an Echo early.
         self.config['duration']=0.04
-        event=SimpleNamespace(data={'old_state':SimpleNamespace(state='off'),'new_state':SimpleNamespace(state='on')})
+        event=SimpleNamespace(data={'entity_id':'binary_sensor.doorbell','old_state':SimpleNamespace(state='off'),'new_state':SimpleNamespace(state='on')})
         self.door.changed(event)
         await asyncio.sleep(0.02)
         first=self.door.tasks['media_player.echo']
@@ -123,6 +170,24 @@ class DoorbellTests(unittest.IsolatedAsyncioTestCase):
         await second
         self.assertEqual(self.hass.services.async_call.await_count,3)
         self.assertFalse(self.door.tasks)
+
+    async def test_person_then_ring_share_timer_and_return_once(self):
+        self.config.update(person_enabled=True,person_trigger='binary_sensor.person',duration=0.04)
+        event=lambda entity:SimpleNamespace(data={'entity_id':entity,
+            'old_state':SimpleNamespace(state='off'),'new_state':SimpleNamespace(state='on')})
+        self.door.changed(event('binary_sensor.person'))
+        await asyncio.sleep(0.02)
+        first=self.door.tasks['media_player.echo']
+        self.door.changed(event('binary_sensor.doorbell'))
+        second=self.door.tasks['media_player.echo']
+        await asyncio.sleep(0.025)
+        self.assertTrue(first.done())
+        self.assertIn('media_player.echo',self.door.active)
+        await second
+        returns=[call for call in self.hass.services.async_call.call_args_list
+                 if call.args[:2]==('studio_panel_lab','show_page')]
+        self.assertEqual(len(returns),1)
+        self.assertFalse(self.door.active)
 
     async def test_startup_and_attribute_updates_do_not_ring(self):
         for old,new in ((None,'on'),('unknown','on'),('on','on'),('on','off')):
