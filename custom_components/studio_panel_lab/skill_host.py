@@ -4,6 +4,7 @@ from urllib.parse import urlsplit
 
 from aiohttp import ClientError, ClientTimeout, web
 from homeassistant.components.http import HomeAssistantView
+from homeassistant.components import webhook
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 BACKEND = "http://local-studio-panel-skill:8080"
@@ -30,10 +31,11 @@ class SkillHostView(HomeAssistantView):
         if "SignatureCertChainUrl" not in headers or not any(
                 name in headers for name in ("Signature-256", "Signature")):
             raise web.HTTPUnauthorized()
-        if request.content_length and request.content_length > LIMIT:
+        if getattr(request, "content_length", None) and request.content_length > LIMIT:
             raise web.HTTPRequestEntityTooLarge(max_size=LIMIT, actual_size=request.content_length)
         body = bytearray()
-        async for chunk in request.content.iter_chunked(65536):
+        stream = request.content
+        while chunk := await stream.read(65536):
             body.extend(chunk)
             if len(body) > LIMIT:
                 raise web.HTTPRequestEntityTooLarge(max_size=LIMIT, actual_size=len(body))
@@ -84,3 +86,19 @@ class SkillSoundView(HomeAssistantView):
                                     headers={"Cache-Control": "public, max-age=86400"})
         except (ClientError, TimeoutError) as exc:
             raise web.HTTPServiceUnavailable() from exc
+
+
+SKILL_WEBHOOK_ID = "studio_panel_lab_alexa"
+
+
+def register_skill_cloudhook(hass, view):
+    """Expose the same signed-request handler to HA's supported webhook relay."""
+    async def handle(hass, webhook_id, request):
+        try:
+            return await view.post(request)
+        except web.HTTPException as response:
+            return response
+
+    webhook.async_register(hass, "studio_panel_lab", "Studio Panel Lab Alexa skill",
+                           SKILL_WEBHOOK_ID, handle, local_only=False,
+                           allowed_methods=("POST",))
