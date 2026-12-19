@@ -27,7 +27,7 @@ from homeassistant.helpers.storage import Store
 
 from .direct_voice import async_setup_voice, execute as execute_direct_voice
 from .doorbell import DoorbellTakeover
-from .skill_host import SkillHostView, SkillSoundView
+from .skill_host import SkillHostView, SkillSoundView, register_skill_cloudhook
 from .recovery import RecoveryGuard
 from .routines import storage_key as scoped_routine_key, select_routine, execute_routine
 
@@ -1166,7 +1166,8 @@ async def async_setup(hass, config):
     layout_lock = asyncio.Lock()
     websocket_api.async_register_command(hass, manage_layout)
     panel_view = PanelView(hass, ("Bearer " + token).encode(), photo_key, settings)
-    hass.http.register_view(SkillHostView(hass, settings.get("skill_host_url", "http://local-studio-panel-skill:8080")))
+    hass.http.register_view(skill_host_view := SkillHostView(hass, settings.get("skill_host_url", "http://local-studio-panel-skill:8080")))
+    register_skill_cloudhook(hass, skill_host_view)
     hass.http.register_view(SkillSoundView(hass, settings.get("skill_host_url", "http://local-studio-panel-skill:8080")))
     hass.http.register_view(panel_view)
     chime_store = Store(hass, 1, f"{DOMAIN}.chimes")
