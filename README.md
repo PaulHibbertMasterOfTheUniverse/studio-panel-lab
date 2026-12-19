@@ -13,6 +13,14 @@ This repository is the **manual setup baseline**. Start with one Echo and one li
 | Per-Echo recovery | `home_assistant/blueprints/display_recovery.yaml` |
 | Guided setup | [INSTALL-WITH-CHATGPT.md](INSTALL-WITH-CHATGPT.md) |
 
+## Nabu Casa skill transport (integration 0.3.13)
+
+Nabu Casa subscribers can now use a cloud webhook to deliver Alexa requests to the same local Skill Host. This provides an alternative when Alexa cannot reach the normal remote-access endpoint, even though the public health check succeeds. Amazon signature, timestamp and skill-ID verification and the request-size limit remain mandatory. The normal HTTPS endpoint remains available.
+
+**Upgrade:** replace the integration folder, check the configuration and restart Home Assistant. In Settings → Home Assistant Cloud (Home Assistant Link on some releases) → Webhooks, enable **Studio Panel Lab Alexa skill** and copy its generated cloud URL privately. Set that URL as the existing skill's default HTTPS endpoint, using the trusted certificate-authority option; review regional overrides. Keep the existing public Home Assistant address in the private connection file for dashboard and audio access. Do not publish the generated webhook URL. No Skill Host update, model rebuild, re-pairing or layout changes are required. See [MIGRATION.md](MIGRATION.md) for verification and rollback.
+
+The reference installation passed an isolated takeover test on both Shows: both opened the camera and reported Room again by 41 seconds with a 30-second timer. All original trigger settings were restored. This addresses failed request delivery; it does not change the takeover timer or prove the cause of every endpoint outage.
+
 ## Person-triggered camera takeover (integration 0.3.12)
 
 The doorbell settings now offer independent **Doorbell pressed** and **Person detected** checkboxes. Select either or both, and choose your own person-detection binary sensor. A new off-to-on person detection opens the same full-screen camera with your configured targets, zoom, duration and return page; another selected trigger restarts the timer. Existing installations remain doorbell-only until person detection is enabled.
@@ -137,7 +145,7 @@ Existing Alexa-hosted installations should follow [MIGRATION.md](MIGRATION.md), 
 1. In the Alexa Developer Console, create a Custom skill with English (UK), choose your own hosting, and keep its skill ID. Import `skill-package/interactionModels/custom/en-GB.json` in the interaction model JSON editor. Enable APL, build the model, enable the Timers permission if you use timers, and turn on Development testing.
 2. Install and configure the Home Assistant app using the [migration guide's installation steps](MIGRATION.md#install-the-local-skill-host). Set its `skill_id` to your skill ID.
 3. Create a private `private-connection.json` in the app configuration folder. Use the same random key as the Home Assistant integration, your public HTTPS Home Assistant address, and your Alexa owner fingerprint. For first-time enrolment, initially set `ownerFingerprint` to an empty string, launch the skill to display its demo, copy your own enrolment fingerprint from the app log into that field, and restart the app. Never place this file under `www` or in GitHub.
-4. Set the skill's HTTPS endpoint to your public Home Assistant URL followed by `/api/studio_panel_lab/alexa`, with the matching certificate type. Save the endpoint. The integration and app must be running before Alexa can call it.
+4. For Nabu Casa, use the cloud webhook setup above. Otherwise set the skill's HTTPS endpoint to your public Home Assistant URL followed by `/api/studio_panel_lab/alexa`, with the matching certificate type. Save the endpoint. The integration and app must be running before Alexa can call it.
 5. Say “Alexa, open Studio Panel Lab” on each Echo, register its discovered display in the manager, and save its layout. Existing users keep their registered displays and layouts.
 
 ```json
