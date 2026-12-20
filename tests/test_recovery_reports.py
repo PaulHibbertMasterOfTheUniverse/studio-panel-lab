@@ -30,6 +30,8 @@ class ReportTests(unittest.IsolatedAsyncioTestCase):
                         read=AsyncMock(return_value=json.dumps({'visibility': visibility, 'page': 0}).encode())))
                     await namespace['post'](view, request, 'display', 'lab')
                     view.authenticate.assert_called_once_with(request)
+                    attributes = view.hass.states.async_set.call_args.args[2]
+                    self.assertEqual(attributes['registered_echo'], 'media_player.test' if bound else None)
                     if bound:
                         guard.dashboard_reported.assert_awaited_once_with('media_player.test', visibility)
                     else:

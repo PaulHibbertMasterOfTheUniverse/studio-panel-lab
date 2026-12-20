@@ -25,7 +25,7 @@ The app bundles the public handler from `lambda/index.js` and four acknowledgeme
 ## Switch the existing skill
 
 1. In the Alexa Developer Console open your existing skill → Build → Endpoint.
-2. Select HTTPS and enter `https://YOUR-PUBLIC-HA-HOST/api/studio_panel_lab/alexa` for the default endpoint. Review any regional overrides so requests cannot continue going to the old Lambda endpoint.
+2. Select HTTPS. With integration 0.3.13 and Nabu Casa, open Home Assistant Settings → Home Assistant Cloud (or Home Assistant Link) → Webhooks, enable **Studio Panel Lab Alexa skill**, and copy its generated cloud URL privately into the default endpoint. Treat that URL as private. Alternatively enter `https://YOUR-PUBLIC-HA-HOST/api/studio_panel_lab/alexa`. Keep the existing public HA address in `private-connection.json`; the webhook URL is only the Alexa request endpoint. Review any regional overrides so requests cannot continue going to the old Lambda endpoint.
 3. Select the certificate type matching your HTTPS hostname, following [Amazon's certificate guidance](https://developer.amazon.com/en-US/docs/alexa/custom-skills/host-a-custom-skill-as-a-web-service.html). Save. Do not disable certificate checking or use a Home Assistant login URL as the endpoint.
 4. Keep the same interaction model, APL interface, timer permissions, development testing and Amazon account. No model rebuild is required solely for the hosting move.
 5. Test in the console, then reopen the skill on every registered Echo.
@@ -86,3 +86,13 @@ Update the integration and restart Home Assistant after a configuration check. A
 ## Optional person-triggered camera takeover (integration 0.3.12)
 
 Update the integration's `doorbell.py` and manager JavaScript, check the configuration, restart Home Assistant and refresh the manager resource URL to `/local/studio-panel-lab-manager.js?v=0.3.12`. No Alexa code or interaction-model changes are needed for these additional trigger options. Existing settings migrate to Doorbell pressed selected and Person detected unselected. Administrators can then select either or both in Configure doorbell takeover and choose their own camera person-detection sensor. The selected targets, zoom, duration and return page apply to both triggers.
+
+## Verify a cloud webhook switch
+
+Allow several minutes for a saved Alexa endpoint change to propagate. Test the existing skill in the console, then on each Show; confirm fresh foreground dashboard reports rather than relying only on a successful health check. Test your normal controls and camera takeover, including its timed return. The webhook forwards the original body and Amazon signature headers to the existing verifying handler. Never disable signature, timestamp, skill-ID or TLS checks to make a test pass.
+
+If the new route fails, restore the previous default endpoint and any regional overrides you recorded, save, and test again. Leave the local Skill Host and private connection settings intact. Disable the cloud webhook if no longer used. A Nabu Casa subscription is required for the cloud relay; other HTTPS installations can continue using the original route.
+
+## First Echo registration (integration 0.3.14)
+
+Update the integration and manager card together, check configuration, restart Home Assistant and refresh the manager resource version to `?v=0.3.14`. The card now uses an explicit binding marker from fresh integration reports to distinguish discovery from registration. Open the skill on the default Echo, wait for a new check-in, choose that Echo and its discovered display, then Register. Add further Shows afterwards. Existing registrations are retained; do not clear saved settings to apply this fix.

@@ -659,7 +659,11 @@ class StudioPanelLabManager extends HTMLElement {
       }
       return [{echo: 'media_player.' + suffix, state}];
     });
-    const known = new Set(devices.map(({state}) => state.attributes.device_fingerprint));
+    // The default sensor also receives reports before enrolment. Only a
+    // binding confirmed by the integration means a display is registered.
+    const known = new Set(devices.filter(({echo, state}) =>
+      state.attributes.registered_echo === echo)
+      .map(({state}) => state.attributes.device_fingerprint));
     const unpaired = discovered.filter(({attributes}) =>
       attributes.device_fingerprint && !known.has(attributes.device_fingerprint));
     const echoes = Object.entries(states).filter(([id]) => id.startsWith('media_player.'))
