@@ -884,6 +884,7 @@ class PanelView(HomeAssistantView):
             fingerprint = attributes["device_fingerprint"]
             runtime = self.hass.data[DOMAIN]
             echo = runtime["echo_bindings"].get(fingerprint)
+            attributes["registered_echo"] = echo
             if echo:
                 attributes["chimes"] = display_chimes(runtime, echo)
             self.hass.states.async_set(sensor, data["visibility"], attributes)
