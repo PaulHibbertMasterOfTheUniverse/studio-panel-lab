@@ -79,6 +79,8 @@ class RecoveryGuard:
         self.startup_until = time.monotonic() + 90
         self.startup_rearmed = False
         self.last_rearm = {}
+        self.retried = set()
+        self.reports = {}
 
     async def setup(self):
         saved = await self.store.async_load() or {}
@@ -268,6 +270,8 @@ class RecoveryGuard:
         """Record an authenticated check-in before a later state can replace it."""
         if visibility != 'foreground' or echo not in self.sensors:
             return
+        self.reports[echo] = self.reports.get(echo, 0) + 1
+        self.retried.discard(echo)
         changed = echo in self.pending or echo in self.blocked
         self.pending.pop(echo, None)
         self.blocked.pop(echo, None)
@@ -279,22 +283,32 @@ class RecoveryGuard:
         if echo not in self.blocked:
             self.blocked[echo] = reason
             await self.save()
+            if self.blocked.get(echo) != reason:
+                return
             name = self.hass.states.get(echo)
             label = name.attributes.get('friendly_name', 'Echo Show') if name else 'Echo Show'
             await self.notify(label + ': ' + reason + ' Repeated launch requests are paused. A fresh dashboard check-in resumes automatically. You can also use Retry recovery in Studio Panel Lab Manager.')
 
+    def _rearm_startup(self):
+        # A blueprint or room event can beat the first watchdog tick after grace.
+        # Clear inherited attempts once, before any of these paths can dispatch.
+        if self.startup_rearmed:
+            return False
+        self.startup_rearmed = True
+        for echo in self.config['recovery_automations']:
+            if self.enabled(echo):
+                self.blocked.pop(echo, None)
+                self.pending.pop(echo, None)
+        return True
+
     async def tick(self, event):
+        pending = dict(self.pending)
+        reports = dict(self.reports)
         await self.check()
         if time.monotonic() < self.startup_until or not getattr(self.hass, 'is_running', True):
             return
-        if not self.startup_rearmed:
-            self.startup_rearmed = True
-            # A restart gets one fresh attempt after dependencies settle, not a permanent
-            # pause inherited from an unavailable Alexa integration during startup.
-            for echo in self.config['recovery_automations']:
-                if self.enabled(echo):
-                    self.blocked.pop(echo, None)
-                    self.pending.pop(echo, None)
+        if self._rearm_startup():
+            pending.clear()
             await self.save()
         # A known connection outage is recoverable by silent probes. Do not
         # turn its in-flight launches into unrelated sticky launch failures.
@@ -305,25 +319,58 @@ class RecoveryGuard:
             if echo in self.sensors and self.fresh(echo):
                 self.blocked.pop(echo, None)
                 await self.save()
-        for echo, started in list(self.pending.items()):
-            if self.fresh(echo, started) or (self.runtime.get('youtube') and self.runtime['youtube'].active(echo)):
-                self.pending.pop(echo, None)
-                await self.save()
-            elif time.time() - started >= 90:
-                await self.block(echo, 'Alexa was asked to open the skill, but no fresh dashboard check-in arrived within 90 seconds.')
+        for echo, started in pending.items():
+            if self.pending.get(echo) == started:
+                await self.request(echo, reason='timeout')
 
-        # Configured recovery is also driven by the integration, so a missed
-        # blueprint trigger cannot strand a display after startup or reconnection.
+        # Each pending attempt was handled above, even if it was just acknowledged.
         for echo in self.config['recovery_automations']:
-            if self.enabled(echo):
+            if echo not in pending and reports.get(echo) == self.reports.get(echo) and self.enabled(echo):
                 await self.request(echo)
 
+    def _retry_allowed(self, echo):
+        sensor = self.config['presence_sensors'].get(echo)
+        presence = self.hass.states.get(sensor) if sensor else None
+        player = self.hass.states.get(echo)
+        return bool(self.enabled(echo) and presence and presence.state == 'on'
+                    and player and player.state == 'idle')
+
+    async def _cancelled(self, echo, started, report):
+        # The display endpoint and the manager can clear a pending request during I/O.
+        if self.pending.get(echo) != started or self.reports.get(echo) != report or echo in self.blocked:
+            return True
+        youtube = self.runtime.get('youtube')
+        if (self.problem or not getattr(self.hass, 'is_running', True)
+                or (youtube and youtube.active(echo)) or self.fresh(echo, started or 0)):
+            if started is not None:
+                self.pending.pop(echo, None)
+                self.retried.discard(echo)
+                await self.save()
+            return True
+        return False
+
     async def request(self, echo, reason='periodic'):
+        previous = self.pending.get(echo)
+        report = self.reports.get(echo)
+        timeout = 'Alexa was asked to open the skill, but no fresh dashboard check-in arrived within 90 seconds.'
         async with self.launch_locks.setdefault(echo, asyncio.Lock()):
             if time.monotonic() < self.startup_until or not getattr(self.hass, 'is_running', True):
                 return
+            if self._rearm_startup():
+                previous = self.pending.get(echo)
+                await self.save()
+            if self.pending.get(echo) != previous or self.reports.get(echo) != report:
+                return
+            retry = previous is not None
+            if retry:
+                if await self._cancelled(echo, previous, report) or time.time() - previous < 90:
+                    return
+                if echo in self.retried or not self._retry_allowed(echo):
+                    return await self.block(echo, timeout)
+            elif reason == 'timeout':
+                return
             youtube = self.runtime.get('youtube')
-            if (youtube and youtube.active(echo)) or self.fresh(echo):
+            if not retry and ((youtube and youtube.active(echo)) or self.fresh(echo)):
                 return
             if reason in {'presence', 'startup'} and echo in self.blocked and time.time() - self.last_rearm.get(echo, 0) >= 60:
                 # New physical intent/availability allows one fresh attempt, while
@@ -332,23 +379,32 @@ class RecoveryGuard:
                 self.blocked.pop(echo, None)
                 self.pending.pop(echo, None)
                 await self.save()
-            if not await self.check() or echo in self.blocked:
+            # Only an unconfirmed launch can earn one retry. Probe again even if
+            # the normal health result was cached. Re-check all gates after I/O.
+            healthy = await self.check(force=retry)
+            if await self._cancelled(echo, previous, report) or not healthy:
                 return
+            if retry and not self._retry_allowed(echo):
+                return await self.block(echo, timeout)
             state = self.hass.states.get(echo)
             if not state or state.state in {'unknown', 'unavailable', 'buffering'}:
                 return
             if state.state == 'playing' and state.attributes.get('media_content_type') != 'music':
                 return
-            if echo in self.pending:
-                if time.time() - self.pending[echo] >= 90:
-                    await self.block(echo, 'Alexa did not return a fresh dashboard check-in after the last launch request.')
-                return
-            # Record before calling Alexa, so concurrent/repeating watchdogs cannot repeat it.
-            self.pending[echo] = time.time()
+            if retry:
+                self.retried.add(echo)
+            else:
+                self.retried.discard(echo)
+            started = self.pending[echo] = time.time()
             await self.save()
+            if await self._cancelled(echo, started, report):
+                return
+            if retry and not self._retry_allowed(echo):
+                return await self.block(echo, timeout)
             try:
                 await self.hass.services.async_call('media_player', 'play_media', {
                     'entity_id': echo, 'media': {'media_content_type': 'custom',
                                                'media_content_id': 'open studio panel lab'}}, blocking=True)
             except Exception:
-                await self.block(echo, 'Home Assistant could not send the dashboard launch request to Alexa.')
+                if not await self._cancelled(echo, started, report):
+                    await self.block(echo, 'Home Assistant could not send the dashboard launch request to Alexa.')

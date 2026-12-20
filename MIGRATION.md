@@ -4,6 +4,17 @@ This migration keeps your existing Alexa skill ID, invocation name, interaction 
 
 Amazon's [migration instructions](https://developer.amazon.com/en-US/docs/alexa/hosted-skills/alexa-hosted-skills-create.html#unhosting) describe changing an existing skill to an HTTPS endpoint. Keep the old deployment until the new endpoint passes your checks.
 
+## Upgrading to 0.3.15
+
+Already hosting the skill in Home Assistant? Back up the installed integration, Skill Host configuration and any local customisations. Keep your existing skill ID, endpoint, private connection file, layouts and recovery switches.
+
+1. Update the full `custom_components/studio_panel_lab/` folder and **Studio Panel Lab Skill Host** to 0.3.15. Rebuild the app if installed from a local copy. For a separately hosted handler deploy the matching `lambda/index.js` instead. Preserve custom wrappers. This update needs no new endpoint, skill model build or re-registration.
+2. If upgrading from before 0.3.14, also install the current manager card and refresh its resource URL as described in the README. Check the Home Assistant configuration, restart Home Assistant and verify the Skill Host is running.
+3. In **Recovery protection and phone alerts**, check the automation for each Show and select its room presence sensor if you want the single occupied-room retry. Leave deliberately disabled automations off. The retry requires an idle Show, a healthy connection and no YouTube hold.
+4. On an idle test Show, note the starting volume and page. Try a small volume change and restore the original level. Verify the same page returns, foreground reports keep advancing for over 90 seconds and recovery stays clear. Check any configured timed camera return. Follow [the full return checks](AGENTS.md).
+
+For rollback, restore the saved integration and host together, check configuration and restart. For a first migration from Alexa hosting, continue below.
+
 ## Before switching
 
 1. Download the existing skill from the Alexa Developer Console's Code page. Keep it private if you have customised it with household details.

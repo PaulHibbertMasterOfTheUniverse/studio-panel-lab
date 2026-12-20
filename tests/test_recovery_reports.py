@@ -8,6 +8,11 @@ from unittest.mock import AsyncMock, Mock
 from aiohttp import web
 
 module = ast.parse((Path(__file__).parents[1] / 'custom_components/studio_panel_lab/__init__.py').read_text())
+# Populate the actual runtime key chosen by setup so a mismatched lookup cannot pass.
+guard_key = next(ast.literal_eval(n.targets[0].slice) for n in ast.walk(module)
+                 if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Subscript)
+                 and isinstance(n.value, ast.Call) and isinstance(n.value.func, ast.Name)
+                 and n.value.func.id == 'RecoveryGuard')
 method = next(n for cls in module.body if isinstance(cls, ast.ClassDef)
               for n in cls.body if isinstance(n, ast.AsyncFunctionDef) and n.name == 'post')
 namespace = {'json': json, 'web': web, 'DOMAIN': 'studio_panel_lab',
@@ -21,7 +26,7 @@ class ReportTests(unittest.IsolatedAsyncioTestCase):
                 with self.subTest(bound=bound, visibility=visibility):
                     guard = SimpleNamespace(dashboard_reported=AsyncMock())
                     runtime = {'echo_bindings': {'device': 'media_player.test'} if bound else {},
-                               'display_bindings': {'device': 'sensor.test'}, 'recovery': guard}
+                               'display_bindings': {'device': 'sensor.test'}, guard_key: guard}
                     view = SimpleNamespace(authenticate=Mock(), display_sensor=lambda request: 'sensor.test',
                         requested_page=lambda sensor: None, pending_layout=lambda sensor: None,
                         hass=SimpleNamespace(data={'studio_panel_lab': runtime},

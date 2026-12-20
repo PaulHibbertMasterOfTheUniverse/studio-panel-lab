@@ -1119,6 +1119,18 @@ function directSmartHomeReply(envelope, state, result) {
   return {version:'1.0', sessionAttributes:{...(envelope.session?.attributes || {}), ...(state ? {panel:state} : {})}, response};
 }
 
+// Volume replies stay on the originating Show, even when the speaker is unavailable.
+function volumeReply(envelope, state, error) {
+  try {
+    return directSmartHomeReply(envelope, state, {chime:false, error});
+  } catch {
+    // A renderer failure must never cause a second adjustment or end the session.
+    console.warn('Studio Panel Lab could not refresh the dashboard after a volume request');
+    return {version:'1.0', sessionAttributes:{...envelope.session?.attributes, panel:state},
+      response:error ? {outputSpeech:{type:'PlainText', text:error}} : {}};
+  }
+}
+
 exports.handler=async envelope=>{
   const request=envelope.request||{};
   if(request.type==='SessionEndedRequest')return {version:'1.0',response:{}};
@@ -1161,8 +1173,12 @@ exports.handler=async envelope=>{
     state.layout=display.layout;
     state.playbackTargets=display.playback_targets||null;
     state.layoutTicket=display.apply_layout||null;
-    state.page=pageOrder(state)[0];
+    const bareVolume = ['PanelVolumeUpIntent','PanelVolumeDownIntent'].includes(intentName)
+      && !request.intent.slots?.DeviceQuery?.value?.trim();
+    state.page = bareVolume && (display.page === 4 || pageOrder(state).includes(display.page))
+      ? display.page : pageOrder(state)[0];
     await refreshLayoutControls(state);
+    if (bareVolume && state.page === 4) state.cameraPlay = Boolean(state.cameraUrl);
   }
   // The broader "run" intent can also capture the more specific routine phrase.
   const routineQuery = intentName === 'RunPanelRoutineIntent'
@@ -1215,17 +1231,21 @@ exports.handler=async envelope=>{
         return {version:'1.0',response};
       }
       const speaker = mediaTarget(state);
-      if (!demo && !speaker) return speech('No volume speaker is configured.');
+      if (!demo && !speaker) return volumeReply(envelope, state, 'No volume speaker is configured.');
       if (!demo) {
         const media = await slotLookup(speaker, state);
         const current = media?.attributes?.volume_level;
-        if (!Number.isFinite(current)) return speech('I could not read that speaker’s volume.');
+        if (!Number.isFinite(current) || current < 0 || current > 1) {
+          return volumeReply(envelope, state, 'I could not read that speaker’s volume.');
+        }
         await change(state, ['volume', current * 100 + (direction === 'up' ? 10 : -10)], false);
       }
-      return {version:'1.0',sessionAttributes:{panel:state},response:{shouldEndSession:true}};
     } catch (error) {
-      return speech('I could not adjust that speaker’s volume.');
+      const message = 'I could not adjust that speaker’s volume.';
+      return target || demo ? speech(message) : volumeReply(envelope, state, message);
     }
+    if (demo) return {version:'1.0',sessionAttributes:{panel:state},response:{shouldEndSession:true}};
+    return volumeReply(envelope, state);
   }
   if (alexaSmartHomeActions.has(intentName) || intentName === 'WantPanelActionIntent') {
     const command = alexaSmartHomeRequest(request.intent);
