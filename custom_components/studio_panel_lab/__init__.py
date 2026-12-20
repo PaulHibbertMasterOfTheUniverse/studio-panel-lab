@@ -888,8 +888,9 @@ class PanelView(HomeAssistantView):
             if echo:
                 attributes["chimes"] = display_chimes(runtime, echo)
             self.hass.states.async_set(sensor, data["visibility"], attributes)
-            if echo and runtime.get("recovery"):
-                await runtime["recovery"].dashboard_reported(echo, data["visibility"])
+            guard = runtime.get("recovery_guard")
+            if echo and guard:
+                await guard.dashboard_reported(echo, data["visibility"])
             if fingerprint and not self.hass.data[DOMAIN]["display_bindings"]:
                 discovery_sensor = f"{DISPLAY}_{fingerprint}"
                 self.hass.states.async_set(discovery_sensor, data["visibility"], attributes)
