@@ -250,3 +250,11 @@ Try “Alexa, open the dining room curtains,” “Alexa, turn on the kitchen li
 The handoff sends supported commands through the registered Echo's Alexa Media Player connection. Alexa resolves the target and executes the command. The dashboard briefly closes and Home Assistant requests that it reopen on that Echo three seconds after dispatch. Unlocking and disarming are excluded from the handoff.
 
 See [Voice control through Alexa](VOICE-CONTROL.md) for supported wording, acknowledgement behaviour and limits. Devices already available to the same Alexa account do not need dashboard tiles or a household-specific list in the skill. The skill handles the voice commands configured in its interaction model. For other Alexa requests, exit the skill first or use the separate Silk dashboard setup.
+
+### Relative speaker volume troubleshooting
+
+“Volume down” and “volume up” adjust the speaker selected in the addressed Show's layout by ten percentage points, within 0–100%. The public handler reads that speaker's current level and sends `media_player.volume_set`, the same permitted bridge action as the volume slider. It must not send `volume_up` or `volume_down` through a bridge that only permits `volume_set`.
+
+If a customised installed handler reports that the Alexa smart-home relay is not enabled for a bare volume command, inspect any additional intent interceptor before changing relay settings. A rejected bridge action can be misreported as a relay permission problem. Preserve per-Show speaker selection and owner checks; report unavailable volume state or a failed volume write as a volume error. Do not widen device access to silence the error.
+
+Regression coverage in `tests/relative-volume.test.js` exercises the actual public intent handler, both model phrases, the permitted service, volume limits, unavailable state, failed writes and independent Show targets. Run it with `node tests/relative-volume.test.js`. A reference customised installation was corrected and tested through real Alexa requests on both Shows; one Dining Room up request needed a retry. Morning failures from other smart-home commands remain unconfirmed because those requests were absent from the available history; this volume correction does not establish their cause.
