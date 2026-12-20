@@ -92,3 +92,7 @@ Update the integration's `doorbell.py` and manager JavaScript, check the configu
 Allow several minutes for a saved Alexa endpoint change to propagate. Test the existing skill in the console, then on each Show; confirm fresh foreground dashboard reports rather than relying only on a successful health check. Test your normal controls and camera takeover, including its timed return. The webhook forwards the original body and Amazon signature headers to the existing verifying handler. Never disable signature, timestamp, skill-ID or TLS checks to make a test pass.
 
 If the new route fails, restore the previous default endpoint and any regional overrides you recorded, save, and test again. Leave the local Skill Host and private connection settings intact. Disable the cloud webhook if no longer used. A Nabu Casa subscription is required for the cloud relay; other HTTPS installations can continue using the original route.
+
+## First Echo registration (integration 0.3.14)
+
+Update the integration and manager card together, check configuration, restart Home Assistant and refresh the manager resource version to `?v=0.3.14`. The card now uses an explicit binding marker from fresh integration reports to distinguish discovery from registration. Open the skill on the default Echo, wait for a new check-in, choose that Echo and its discovered display, then Register. Add further Shows afterwards. Existing registrations are retained; do not clear saved settings to apply this fix.

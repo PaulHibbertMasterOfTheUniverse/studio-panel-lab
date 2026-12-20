@@ -13,6 +13,12 @@ This repository is the **manual setup baseline**. Start with one Echo and one li
 | Per-Echo recovery | `home_assistant/blueprints/display_recovery.yaml` |
 | Guided setup | [INSTALL-WITH-CHATGPT.md](INSTALL-WITH-CHATGPT.md) |
 
+## First Echo registration correction (integration 0.3.14)
+
+The manager now distinguishes a display checking in from a display being registered. On a fresh installation the first Show can appear in both the main status sensor and discovery; this previously hid it from the registration dropdown. Only an explicit binding reported by the integration now removes a display from discovery. Existing registered displays, layouts and recovery settings are preserved.
+
+**Upgrade:** update the integration folder and `frontend/manager.js` together, check the Home Assistant configuration and restart. Refresh the manager resource URL to `/local/studio-panel-lab-manager.js?v=0.3.14`. Open the skill and wait for a fresh report, then register your configured default Echo first. Already-registered Shows disappear from discovery after their next check-in. This release also includes the optional 0.3.13 cloudhook transport below; switching endpoints is optional.
+
 ## Nabu Casa skill transport (integration 0.3.13)
 
 Nabu Casa subscribers can now use a cloud webhook to deliver Alexa requests to the same local Skill Host. This provides an alternative when Alexa cannot reach the normal remote-access endpoint, even though the public health check succeeds. Amazon signature, timestamp and skill-ID verification and the request-size limit remain mandatory. The normal HTTPS endpoint remains available.
