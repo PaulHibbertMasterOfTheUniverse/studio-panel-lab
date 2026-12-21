@@ -85,14 +85,20 @@ for(const intent of model.interactionModel.languageModel.intents){
  const routineReply=await ctx.exports.handler(routineEnvelope);
  assert.notEqual(routineReply.response.shouldEndSession,true,'A local routine keeps the dashboard open');
  assert.equal(routineReply.response.directives[0].type,'Alexa.Presentation.APL.RenderDocument');
- for (const query of ['Crooner Christmas Classics','Crooner Christmas Classics on Spotify']) {
+ for (const [name,query] of [
+  ['PlayPanelMusicIntent','Crooner Christmas Classics'],
+  ['PlayPanelMusicIntent','Crooner Christmas Classics on Spotify'],
+  ['PlayPanelMusicIntent','music on the Dot'],
+  ['ShufflePanelMusicIntent','music']
+ ]) {
   ctx.calls.length=0;
   vm.runInContext(`ha=async(path,data)=>{calls.push({path,data});return {queued:true,chime:true};};`,ctx);
   const musicEnvelope=JSON.parse(JSON.stringify(directEnvelope));
-  musicEnvelope.request.intent={name:'PlayPanelMusicIntent',slots:{MusicQuery:{value:query}}};
+  musicEnvelope.request.intent={name,slots:{MusicQuery:{value:query}}};
   const musicReply=await ctx.exports.handler(musicEnvelope);
   const musicCalls=ctx.calls.filter(c=>c.path.startsWith('/api/voice/music?device='));
-  assert.equal(musicCalls.length,1,'A normal named play request must reach music playback once');
+  assert.equal(musicCalls.length,1,'A music request must reach music playback once');
+  assert.equal(musicCalls[0].data.action||'play',name==='ShufflePanelMusicIntent'?'shuffle':'play');
   assert.equal(musicCalls[0].data.query,query,'Preserve playlist title and requested Spotify provider');
   assert.equal(musicReply.response.shouldEndSession,true,'Leave time for native playback dispatch');
  }
