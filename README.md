@@ -11,7 +11,12 @@ This repository is the **manual setup baseline**. Start with one Echo and one li
 | Home Assistant integration | `custom_components/studio_panel_lab/` |
 | Home Assistant manager card | `frontend/manager.js` |
 | Per-Echo recovery | `home_assistant/blueprints/display_recovery.yaml` |
+| Optional Spotify speaker safeguard | [Automation blueprint](home_assistant/blueprints/spotify_speaker_guard.yaml) |
 | Guided setup | [INSTALL-WITH-CHATGPT.md](INSTALL-WITH-CHATGPT.md) |
+
+## Room music speakers (integration 0.3.17)
+
+Choose a music speaker for each Show in **Edit layout → Playback and volume**. Skill requests use that Show’s selected Alexa speaker. Acknowledgements and the dashboard stay on the Show. Alexa can also answer music requests directly. An [optional Spotify automation](#correct-spotify-playback-after-a-native-alexa-request) checks for a recent request on the chosen Show before moving playback. See [upgrading to 0.3.17](MIGRATION.md#upgrading-to-0317).
 
 ## Recovery alerts (integration 0.3.16)
 
@@ -205,9 +210,9 @@ The stock bridge only exposes explicitly configured controls and media entities.
 
 | Say this while Studio Panel Lab is open | What happens |
 | --- | --- |
-| **Alexa, play Fleetwood Mac** | A short chime confirms the request. The skill closes so Alexa can start playback through your usual music service. The recovery automation can reopen the panel. |
-| **Alexa, stop the music** or **Alexa, pause the music** | Pauses the registered Echo and keeps the dashboard on screen. |
-| **Alexa, stop** | Ends the skill session. With voice playback enabled, Studio Panel Lab also asks the Echo to pause. Recovery timing depends on the Echo and its automation. |
+| **Alexa, play Fleetwood Mac** | A short chime confirms the request. The skill hands playback to the selected Alexa speaker and asks the originating Show to reopen the dashboard unless YouTube is being held open. |
+| **Alexa, stop the music** or **Alexa, pause the music** | Requests stop or pause on the display's music speaker. The dashboard stays on or returns to the Show. |
+| **Alexa, stop** | Ends the skill session. With voice playback enabled, Studio Panel Lab also asks the music speaker to stop. Recovery timing depends on the Echo and its automation. |
 | **Alexa, set a timer for ten seconds** | Creates an audible Alexa timer without opening the countdown screen. Timers can run for up to two hours. |
 | **Alexa, open YouTube** | Opens YouTube in the Echo's browser. Some Echo models or configurations may need you to select the on-screen button. |
 
@@ -219,9 +224,25 @@ Successful light and switch commands play a short drumroll chime. Under **Studio
 
 ### Enable voice music
 
-To opt in, add `allow_voice_music: true` to your existing `studio_panel_lab:` Home Assistant configuration, check the configuration, and restart Home Assistant. Register the Echo in the manager. Voice playback uses that Echo, even if you selected a different device for the Spotify tiles or volume slider. No test scripts or quick buttons are required.
+To opt in, add `allow_voice_music: true` to your existing `studio_panel_lab:` Home Assistant configuration, check the configuration, and restart Home Assistant. Register the Echo in the manager. In **Edit layout → Playback and volume**, select an Alexa Media Player entity as the **Spotify playback target** to send that Show's voice play, shuffle and transport requests to a separate Echo. The volume slider has its own target. The chime and dashboard return stay on the Show that received the request.
+
+If the selected Echo is unavailable, the integration declines Alexa relay requests. With the default layout or a Spotify-only player, Alexa text commands still go to the Show. Direct Spotify controls keep their configured destination.
+
+For “play music on the Dot”, select an Echo Dot whose Home Assistant name includes the word “Dot”. The bridge removes the generic destination before relaying the request to that speaker. If it cannot confirm a Dot for this Show, it declines the request. Alexa can handle ordinary voice commands outside the skill independently. To test the skill route explicitly, say “Alexa, ask Studio Panel Lab to shuffle music”.
 
 The bridge sends music requests as Alexa text commands through the Alexa Media Player integration. It checks requests and accepts them only for registered Echoes. Alexa interprets the final command. Leave voice music disabled if you do not want your skill to submit text-derived music commands to Alexa.
+
+### Correct Spotify playback after a native Alexa request
+
+Use this optional automation only if Alexa sometimes starts Spotify on the wrong Echo. The first few seconds may play there. This handles English replies like “Shuffling Jazz from Spotify” on the Show or “Jazz from Spotify playing on West Echo Dot” after “play music on the Dot”. It cannot change Amazon’s choice before playback starts.
+
+1. Check that Alexa Media Player provides `alexa_media.get_history_records` with per-device timestamps, summaries and replies. SpotifyPlus must support `get_player_playback_state` and `player_transfer_playback`. Give the players unique Home Assistant names matching their Spotify Connect names. Use names ending in “Dot” for the Dot shortcut.
+2. [Import the blueprint](https://github.com/PaulHibbertMasterOfTheUniverse/studio-panel-lab/blob/main/home_assistant/blueprints/spotify_speaker_guard.yaml) under **Settings → Automations & scenes → Blueprints**. Create one automation for the Show. Choose your Show, intended room speaker and SpotifyPlus account. Under **Players where music sometimes starts by mistake**, select the Show itself and only the other Dots you want checked. Leave the intended speaker out of this list.
+3. On a new playback start, the automation waits three seconds and fetches up to five recent requests from that Show. Home Assistant may record this activity in the Alexa player’s attributes. The blueprint disables automation traces. Only enable it if you are comfortable with those history checks.
+4. The latest request must precede playback by at most 12 seconds. For another Dot, both the generic Dot phrase and a reply naming that exact player are required. The automation checks the live Spotify session and the Echo again before one transfer. Missing evidence, paused playback, explicit room choices, duplicate player names and an already-playing destination prevent the transfer. It never launches the dashboard or replays the original voice command.
+5. Check the destination and dashboard with your next normal request. Turn off this automation to disable automatic transfers independently of skill routing and recovery. Update its inputs if you change the room speaker.
+
+Developer tests for the blueprint use PyYAML and Jinja2 alongside the existing Python test dependencies.
 
 ### Enable timers
 
