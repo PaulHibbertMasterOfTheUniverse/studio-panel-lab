@@ -1,0 +1,139 @@
+blueprint:
+  name: Studio Panel Lab – correct a misplaced Spotify request
+  description: >-
+    Optional safeguard for English music requests handled directly by Alexa.
+    Requires Alexa Media Player with per-device history and SpotifyPlus.
+    Select the Show and any Dot that sometimes plays by mistake as watched players.
+    Their Home Assistant names and the destination must match unique Spotify Connect
+    names. The wrong speaker may be audible briefly. No periodic polling.
+  domain: automation
+  input:
+    echo_show:
+      name: Show you speak to
+      selector:
+        entity:
+          filter:
+            - domain: media_player
+              integration: alexa_media
+    speaker:
+      name: Intended room speaker
+      selector:
+        entity:
+          filter:
+            - domain: media_player
+              integration: alexa_media
+    spotify:
+      name: SpotifyPlus account
+      selector:
+        entity:
+          filter:
+            - domain: media_player
+              integration: spotifyplus
+    watched_players:
+      name: Players where music sometimes starts by mistake
+      description: Include the Show itself and only the Dots you want checked.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: media_player
+              integration: alexa_media
+
+mode: single
+max_exceeded: silent
+trace:
+  stored_traces: 0
+triggers:
+  - trigger: state
+    entity_id: !input watched_players
+    from: [idle, paused, standby, "off", buffering]
+    to: playing
+variables:
+  echo_show: !input echo_show
+  speaker: !input speaker
+  spotify: !input spotify
+  watched_players: !input watched_players
+  source: "{{ trigger.entity_id | default('') }}"
+  started: "{{ as_timestamp(trigger.to_state.last_changed, 0) if trigger.to_state is defined else 0 }}"
+  source_name: "{{ state_attr(source, 'friendly_name') or '' }}"
+  target_name: "{{ state_attr(speaker, 'friendly_name') or '' }}"
+conditions:
+  - condition: template
+    alias: Check only a new play event on a selected player with unique Connect names
+    value_template: >-
+      {% set names = (state_attr(spotify, 'source_list') or []) | map('lower') | list %}
+      {{ source in watched_players and source != speaker and speaker != echo_show
+         and source_name and target_name and source_name | lower != target_name | lower
+         and target_name not in ['*', '?'] and names.count(target_name | lower) == 1
+         and names.count(source_name | lower) == 1
+         and (source == echo_show or source_name | lower is search('(^| )dot$'))
+         and states(echo_show) not in ['unknown', 'unavailable']
+         and states(speaker) not in ['unknown', 'unavailable']
+         and 0 <= as_timestamp(now()) - started < 5 }}
+actions:
+  # Let Alexa finish the reply. Recheck the same play event after each network read.
+  - delay: "00:00:03"
+  - condition: template
+    value_template: >-
+      {{ is_state(source, 'playing') and as_timestamp(states[source].last_changed) == started }}
+  - action: alexa_media.get_history_records
+    data:
+      entity_id: !input echo_show
+      entries: 5
+  - variables:
+      request_time: >-
+        {% set latest = namespace(ts=0) %}
+        {% for row in state_attr(echo_show, 'history_records') or [] if row is mapping %}
+          {% if row.get('summary', '') | lower | trim != 'open studio panel lab' %}
+            {% set latest.ts = [latest.ts, row.get('timestamp', 0) | float(0)] | max %}
+          {% endif %}
+        {% endfor %}
+        {{ latest.ts / 1000 }}
+  - condition: template
+    alias: Match the most recent command on this Show to this playback start
+    value_template: >-
+      {% set records = state_attr(echo_show, 'history_records') or [] %}
+      {% set current = namespace(rows=[]) %}
+      {% for row in records if row is mapping %}
+        {% if row.get('timestamp', 0) | float(0) / 1000 == request_time %}
+          {% set current.rows = current.rows + [row] %}
+        {% endif %}
+      {% endfor %}
+      {% set cmd = current.rows[0] if current.rows | count == 1 else {} %}
+      {% set words = (cmd.get('summary') or '') | lower | trim | regex_replace('[.?!]+$', '') %}
+      {% set reply = (cmd.get('response') or '') | lower | trim | replace('’', "'") | regex_replace('[.]+$', '') %}
+      {% set query = words | regex_replace(' on spotify$', '') %}
+      {% set dot = query is search(' on ((the|my) )?(echo )?dot$') %}
+      {% set title = query | regex_replace(' on ((the|my) )?(echo )?dot$', '') | regex_replace(' on spotify$', '') %}
+      {% set ending = ' from spotify playing on ' ~ (source_name | lower | replace('’', "'")) %}
+      {{ 0 <= started - request_time <= 12 and 0 <= as_timestamp(now()) - request_time <= 20
+         and request_time > as_timestamp(this.attributes.get('last_triggered'), 0)
+         and title is match('^(play|shuffle) .+')
+         and not title is search(' (on|in|at|to|through|via|here|everywhere|upstairs|downstairs|using|instead|then)( |$)')
+         and not reply is search("^(sorry|i can't|i cannot|i couldn't|i'm unable|unable|there was a problem)")
+         and (not dot or target_name | lower is search('(^| )dot$'))
+         and ((dot and reply.endswith(ending))
+              or (source == echo_show and reply.endswith(' from spotify'))) }}
+  - action: spotifyplus.get_player_playback_state
+    data:
+      entity_id: !input spotify
+    response_variable: playback
+  - condition: template
+    alias: Confirm the live Spotify session still matches before transferring once
+    value_template: >-
+      {% set result = playback.get('result') or {} %}
+      {% set device = result.get('device') or {} %}
+      {% set names = (state_attr(spotify, 'source_list') or []) | map('lower') | list %}
+      {{ result.get('is_playing') == true and device.get('is_active') == true
+         and device.get('name') == source_name
+         and is_state(source, 'playing') and as_timestamp(states[source].last_changed) == started
+         and state_attr(source, 'friendly_name') == source_name
+         and state_attr(speaker, 'friendly_name') == target_name
+         and names.count(target_name | lower) == 1 and names.count(source_name | lower) == 1
+         and states(speaker) not in ['unknown', 'unavailable', 'playing']
+         and 0 <= as_timestamp(now()) - request_time <= 20 }}
+  - action: spotifyplus.player_transfer_playback
+    data:
+      entity_id: !input spotify
+      device_id: "{{ target_name }}"
+      play: true
