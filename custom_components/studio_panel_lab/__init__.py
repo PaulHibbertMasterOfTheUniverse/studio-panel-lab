@@ -23,10 +23,12 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.components.http import HomeAssistantView
 from homeassistant.components import websocket_api
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.storage import Store
 
 from .direct_voice import async_setup_voice, execute as execute_direct_voice
 from .doorbell import DoorbellTakeover
+from .music_routing import music_query
 from .skill_host import SkillHostView, SkillSoundView, register_skill_cloudhook
 from .recovery import RecoveryGuard
 from .routines import storage_key as scoped_routine_key, select_routine, execute_routine
@@ -629,16 +631,33 @@ class PanelView(HomeAssistantView):
                              headers={"Cache-Control": "no-store"})
         raise web.HTTPNotFound()
 
+    def voice_music_player(self, request, echo):
+        """Choose the registered Show's Alexa speaker independently of its volume target."""
+        player = (self.layout(request) or {}).get("spotify_player")
+        if not player or player == echo:
+            return echo, ""
+        entry = er.async_get(self.hass).async_get(player)
+        if entry is None:
+            raise web.HTTPConflict()
+        if entry.platform != "alexa_media":
+            # A Spotify-only player cannot receive Alexa text commands.
+            return echo, ""
+        state = self.hass.states.get(player)
+        if not state or state.state in {"unknown", "unavailable"}:
+            raise web.HTTPConflict()
+        return player, state.name
+
     async def voice_playback(self, request, operation):
-        """Handle voice playback on the registered Echo that sent the request."""
+        """Play on the selected speaker while keeping the dashboard on the Show."""
         if not self.allow_voice_music:
             raise web.HTTPForbidden()
         echo = self.hass.data[DOMAIN]["echo_bindings"].get(request.query.get("device"))
         if not echo:
             raise web.HTTPForbidden()
         if operation == "pause":
+            player, _ = self.voice_music_player(request, echo)
             await self.hass.services.async_call(
-                "media_player", "media_pause", {"entity_id": echo}, blocking=True
+                "media_player", "media_pause", {"entity_id": player}, blocking=True
             )
             return self.json({})
         if request.content_type != "application/json":
@@ -665,9 +684,16 @@ class PanelView(HomeAssistantView):
                 playback = self.hass.states.get(self.spotify_entity)
                 source = playback.attributes.get("source") if playback else None
                 target = self.playback_targets(request, self.layout(request))["spotify"]
-                if source and target and playback.state == "playing" and (
-                    re.sub(r"[^a-z0-9]", "", source.lower())
-                    == re.sub(r"[^a-z0-9]", "", target.lower())
+
+                def connect_name(value):
+                    return value.strip().casefold().replace("’", "'").replace("‘", "'") if isinstance(value, str) else ""
+
+                # Keep punctuation and non-Latin characters that distinguish rooms.
+                # SpotifyPlus treats "*" as a request for the default speaker.
+                name = connect_name(target)
+                if (playback and playback.state == "playing" and name not in {"", "*"}
+                    and connect_name(source) == name
+                    and sum(connect_name(s) == name for s in (playback.attributes.get("source_list") or [])) <= 1
                 ):
                     service = {
                         "next": "player_media_skip_next",
@@ -676,15 +702,17 @@ class PanelView(HomeAssistantView):
                     }[action]
                     try:
                         await self.hass.services.async_call(
-                            "spotifyplus", service, {"entity_id": self.spotify_entity, "delay": 0},
+                            "spotifyplus", service, {"entity_id": self.spotify_entity, "device_id": source, "delay": 0},
                             blocking=True,
                         )
                     except HomeAssistantError as exc:
                         raise web.HTTPBadGateway() from exc
                     self.playback_checked_at = 0
                     return self.json({"handled": True, "chime": await show_chime(self.hass, echo, chime, sound="padd_3.mp3")})
+            player, _ = self.voice_music_player(request, echo)
             self.hass.async_create_task(self.relay_alexa_command(
                 echo, transport_commands[action], reopen_dashboard=True, reopen_delay=0.5,
+                music_player=player,
             ))
             return self.json({"queued": True, "chime": await show_chime(self.hass, echo, chime, sound="padd_3.mp3")})
         if not isinstance(data, dict) or set(data) not in ({"query"}, {"query", "action"}):
@@ -703,7 +731,14 @@ class PanelView(HomeAssistantView):
             query, re.IGNORECASE,
         ):
             raise web.HTTPBadRequest()
-        self.hass.async_create_task(self.relay_alexa_command(echo, f"{action} {query}", reopen_dashboard=True))
+        player, speaker_name = self.voice_music_player(request, echo)
+        try:
+            query = music_query(query, speaker_name)
+        except ValueError as exc:
+            raise web.HTTPConflict() from exc
+        self.hass.async_create_task(self.relay_alexa_command(
+            echo, f"{action} {query}", reopen_dashboard=True, music_player=player,
+        ))
         return self.json({"queued": True, "chime": await show_chime(self.hass, echo, display_chimes(self.hass.data[DOMAIN], echo)["music"], sound="padd_3.mp3")})
 
     async def voice_smart_home(self, request):
@@ -766,14 +801,15 @@ class PanelView(HomeAssistantView):
         ))
         return self.json({"queued": True, "chime": await show_chime(self.hass, echo, display_chimes(self.hass.data[DOMAIN], echo)["smart_home"])})
 
-    async def relay_alexa_command(self, echo, command, *, reopen_dashboard=False, reopen_delay=3):
+    async def relay_alexa_command(self, echo, command, *, reopen_dashboard=False, reopen_delay=3,
+                                  music_player=None):
         # Briefly yield so the silent skill response can close before dispatching.
         await asyncio.sleep(0.35)
         try:
             await self.hass.services.async_call(
                 "media_player", "play_media",
                 {
-                    "entity_id": echo,
+                    "entity_id": music_player or echo,
                     "media": {
                         "media_content_id": command,
                         "media_content_type": "custom",
