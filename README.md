@@ -13,6 +13,12 @@ This repository is the **manual setup baseline**. Start with one Echo and one li
 | Per-Echo recovery | `home_assistant/blueprints/display_recovery.yaml` |
 | Guided setup | [INSTALL-WITH-CHATGPT.md](INSTALL-WITH-CHATGPT.md) |
 
+## Recovery alerts (integration 0.3.16)
+
+Each Show sends one alert per unresolved launch failure to each selected phone. Reconnecting, restarting Home Assistant or entering the room can trigger another recovery attempt without repeating the same alert. The message explains whether the guard skipped the retry or both attempts timed out. A fresh foreground report dismisses that Show's Home Assistant notice and asks the Companion app to clear its matching alert. Other Shows and connection outages have separate alerts.
+
+The guard gives a dashboard up to 12 seconds to return from the background after a voice request before starting a new launch. Background reports cannot extend this window or confirm a launch. See [upgrading to 0.3.16](MIGRATION.md#upgrading-to-0316). The Skill Host stays at 0.3.15.
+
 ## Dashboard return (integration and Skill Host 0.3.15)
 
 “Volume up” and “volume down” keep the current page on the originating Echo Show and refresh its volume slider. Missing speaker data or a failed adjustment produces an error with the dashboard still open. A display refresh failure cannot repeat the adjustment.

@@ -4,6 +4,12 @@ This migration keeps your existing Alexa skill ID, invocation name, interaction 
 
 Amazon's [migration instructions](https://developer.amazon.com/en-US/docs/alexa/hosted-skills/alexa-hosted-skills-create.html#unhosting) describe changing an existing skill to an HTTPS endpoint. Keep the old deployment until the new endpoint passes your checks.
 
+## Upgrading to 0.3.16
+
+From 0.3.15, back up the integration, update the full `custom_components/studio_panel_lab/` folder, check the Home Assistant configuration and restart Home Assistant. Keep Skill Host 0.3.15, the existing recovery blueprint, phone selections and room mappings. No Alexa model rebuild or device registration is needed. From an older version, also follow the [0.3.15 steps](#upgrading-to-0315) using the latest integration.
+
+Check that each enabled Show sends fresh foreground reports on its expected dashboard for more than 90 seconds. The recovery sensor exposes pending launch times in `pending_since` and Shows on their one retry in `pending_retries`. A missed launch can still alert you in an empty room. A fresh foreground report ends that Show's incident. Automatic phone dismissal depends on the Companion app receiving the clear request. You can dismiss old alerts from previous versions manually.
+
 ## Upgrading to 0.3.15
 
 Already hosting the skill in Home Assistant? Back up the installed integration, Skill Host configuration and any local customisations. Keep your existing skill ID, endpoint, private connection file, layouts and recovery switches.
