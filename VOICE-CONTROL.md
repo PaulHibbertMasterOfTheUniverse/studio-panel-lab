@@ -56,7 +56,7 @@ For “volume down on the dot” or another named speaker, select that speaker�
 
 ## External YouTube
 
-Say “YouTube play Bluey” or “play Bluey on YouTube”. See [YouTube setup](YOUTUBE.md) for manual dashboard-return routines and optional presence-based return. Spotify and other music commands retain their existing route.
+Say “YouTube play Bluey” or “play Bluey on YouTube”. See [YouTube setup](YOUTUBE.md) for manual dashboard-return routines and optional presence-based return. YouTube setup leaves [per-Show music routing](README.md#enable-voice-music) unchanged.
 
 Say “camera”, “doorbell camera”, “show camera”, or “show doorbell camera” while Studio Panel Lab is active to open that Echo Show’s configured camera full-screen. From outside the skill, say “Alexa, ask Studio Panel Lab to show camera”. These singular aliases do not add or change Alexa routines; plural “cameras” is left available for existing routines.
 

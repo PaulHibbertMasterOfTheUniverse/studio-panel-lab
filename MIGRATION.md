@@ -4,6 +4,14 @@ This migration keeps your existing Alexa skill ID, invocation name, interaction 
 
 Amazon's [migration instructions](https://developer.amazon.com/en-US/docs/alexa/hosted-skills/alexa-hosted-skills-create.html#unhosting) describe changing an existing skill to an HTTPS endpoint. Keep the old deployment until the new endpoint passes your checks.
 
+## Upgrading to 0.3.17
+
+From 0.3.16, back up and update the entire `custom_components/studio_panel_lab/` folder, including `music_routing.py`. Check configuration and restart Home Assistant. Keep Skill Host 0.3.15, your existing skill model, registrations, layouts and recovery automations. From earlier versions, also follow the relevant sections below.
+
+Review **Edit layout → Playback and volume** on each Show. With voice music enabled, a selected Alexa Media Player speaker now receives play, shuffle and Alexa transport commands. Select the Show itself if you want playback there. The volume slider remains independent. Try a request through the skill and verify the intended speaker, the original dashboard and fresh foreground reports for at least 90 seconds.
+
+For requests answered by Alexa directly, [set up the optional Spotify speaker safeguard](README.md#correct-spotify-playback-after-a-native-alexa-request) only with the owner’s consent to access Alexa history. It is separate from recovery. For rollback, disable that automation and restore the backed-up integration.
+
 ## Upgrading to 0.3.16
 
 From 0.3.15, back up the integration, update the full `custom_components/studio_panel_lab/` folder, check the Home Assistant configuration and restart Home Assistant. Keep Skill Host 0.3.15, the existing recovery blueprint, phone selections and room mappings. No Alexa model rebuild or device registration is needed. From an older version, also follow the [0.3.15 steps](#upgrading-to-0315) using the latest integration.
