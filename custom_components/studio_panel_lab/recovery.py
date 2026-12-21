@@ -5,6 +5,7 @@ import json
 import re
 import time
 from datetime import timedelta
+from hashlib import sha256
 from urllib.parse import urlsplit
 
 import voluptuous as vol
@@ -81,6 +82,10 @@ class RecoveryGuard:
         self.last_rearm = {}
         self.retried = set()
         self.reports = {}
+        # A retry, room entry or reconnect may rearm a launch without resolving
+        # the existing failure. Only a fresh foreground report ends the incident.
+        self.alerted = set()
+        self.alert_locks = {}
 
     async def setup(self):
         saved = await self.store.async_load() or {}
@@ -92,6 +97,7 @@ class RecoveryGuard:
         self.announced = saved.get('announced', bool(self.problem))
         self.blocked = saved.get('blocked', {})
         self.pending = saved.get('pending', {})
+        self.alerted = set(saved.get('alerted', []))
         self.publish()
         self.hass.http.register_view(RecoveryHealthView(self))
         self.unsubscribe = async_track_time_interval(self.hass, self.tick, timedelta(seconds=30))
@@ -176,28 +182,44 @@ class RecoveryGuard:
             self.state_unsubscribe()
 
     async def save(self):
-        await self.store.async_save({'config': self.config, 'problem': self.problem, 'announced': self.announced, 'blocked': self.blocked, 'pending': self.pending})
+        await self.store.async_save({
+            'config': self.config, 'problem': self.problem, 'announced': self.announced,
+            'blocked': dict(self.blocked), 'pending': dict(self.pending), 'alerted': sorted(self.alerted),
+        })
         self.publish()
 
     def publish(self):
         self.hass.states.async_set(STATUS, 'paused' if self.problem or self.blocked else 'ready', {
             'friendly_name': 'Studio Panel Lab recovery protection',
             'problem': self.problem, 'paused_echoes': dict(self.blocked),
+            'pending_since': dict(self.pending),
+            'pending_retries': sorted(self.retried.intersection(self.pending)),
             'automatic_resume': 'Connection failures resume after two healthy checks; launch failures can retry on room entry, Home Assistant startup, Echo reconnection, a fresh dashboard check-in or Retry recovery.',
         })
 
-    async def notify(self, message, resumed=False):
+    async def notify(self, message, resumed=False, *, echo=None, clear=False):
+        tag = 'studio_panel_lab_recovery'
+        if echo:
+            tag += '_' + sha256(echo.encode()).hexdigest()[:16]
         title = 'Studio Panel Lab recovery resumed' if resumed else 'Studio Panel Lab recovery paused'
         data = {'title': title, 'message': message}
+        persistent = {'notification_id': tag}
+        if clear:
+            phone = {'message': 'clear_notification', 'data': {'tag': tag}}
+        else:
+            persistent.update(data)
+            phone = {**data, 'data': {'tag': tag, 'url': '/studio-panel-lab/displays',
+                                      'clickAction': '/studio-panel-lab/displays'}}
         try:
-            await self.hass.services.async_call('persistent_notification', 'create', {
-                **data, 'notification_id': 'studio_panel_lab_recovery'}, blocking=True)
+            await self.hass.services.async_call('persistent_notification', 'dismiss' if clear else 'create',
+                                                persistent, blocking=True)
         except Exception:
-            _LOGGER.warning('Could not create recovery status notification')
+            _LOGGER.warning('Could not update recovery status notification')
         for service in self.config['notify_services']:
+            if echo and not clear and echo not in self.alerted:
+                break  # The dashboard returned during notification delivery.
             try:
-                await self.hass.services.async_call('notify', service.split('.', 1)[1], {
-                    **data, 'data': {'tag': 'studio_panel_lab_recovery', 'url': '/studio-panel-lab/displays', 'clickAction': '/studio-panel-lab/displays'}}, blocking=True)
+                await self.hass.services.async_call('notify', service.split('.', 1)[1], phone, blocking=True)
             except Exception:
                 _LOGGER.warning('Could not deliver recovery phone notification')
 
@@ -266,28 +288,54 @@ class RecoveryGuard:
                     time.time() - panel.last_reported.timestamp() < 12 and
                     panel.last_reported.timestamp() >= after)
 
+    def _transitioning(self, echo):
+        # A voice response briefly backgrounds a healthy panel. Bound this by
+        # the transition time so new background heartbeats cannot extend it.
+        panel = self.hass.states.get(self.sensors[echo])
+        if not panel or panel.state != 'background':
+            return False
+        changed = getattr(panel, 'last_changed', None)
+        return changed is not None and 0 <= time.time() - changed.timestamp() < 12
+
+    async def _clear_alert(self, echo):
+        # A delayed clear must not remove a newer failure or another Show's alert.
+        async with self.alert_locks.setdefault(echo, asyncio.Lock()):
+            if echo not in self.alerted:
+                await self.notify('', echo=echo, clear=True)
+
     async def dashboard_reported(self, echo, visibility):
         """Record an authenticated check-in before a later state can replace it."""
         if visibility != 'foreground' or echo not in self.sensors:
             return
         self.reports[echo] = self.reports.get(echo, 0) + 1
         self.retried.discard(echo)
-        changed = echo in self.pending or echo in self.blocked
+        clear = echo in self.alerted
+        changed = echo in self.pending or echo in self.blocked or clear
         self.pending.pop(echo, None)
         self.blocked.pop(echo, None)
+        self.alerted.discard(echo)
         if changed:
             await self.save()
+        if clear:
+            # Do not hold up a time-sensitive display POST on phone delivery.
+            self.hass.async_create_task(self._clear_alert(echo))
 
     async def block(self, echo, reason):
         self.pending.pop(echo, None)
         if echo not in self.blocked:
             self.blocked[echo] = reason
             await self.save()
-            if self.blocked.get(echo) != reason:
-                return
-            name = self.hass.states.get(echo)
-            label = name.attributes.get('friendly_name', 'Echo Show') if name else 'Echo Show'
-            await self.notify(label + ': ' + reason + ' Repeated launch requests are paused. A fresh dashboard check-in resumes automatically. You can also use Retry recovery in Studio Panel Lab Manager.')
+            async with self.alert_locks.setdefault(echo, asyncio.Lock()):
+                if self.blocked.get(echo) != reason or echo in self.alerted:
+                    return
+                name = self.hass.states.get(echo)
+                label = name.attributes.get('friendly_name', 'Echo Show') if name else 'Echo Show'
+                self.alerted.add(echo)
+                await self.save()
+                if echo in self.alerted:
+                    await self.notify(
+                        f'{label}. {reason} A fresh dashboard check-in resumes recovery automatically. '
+                        'To try now, select Retry recovery in Studio Panel Lab Manager.', echo=echo)
 
     def _rearm_startup(self):
         # A blueprint or room event can beat the first watchdog tick after grace.
@@ -315,10 +363,9 @@ class RecoveryGuard:
         if self.problem and self.pending:
             self.pending.clear()
             await self.save()
-        for echo in list(self.blocked):
-            if echo in self.sensors and self.fresh(echo):
-                self.blocked.pop(echo, None)
-                await self.save()
+        for echo in self.blocked.keys() | self.alerted:
+            if echo in self.sensors and self.fresh(echo, self.pending.get(echo, 0)):
+                await self.dashboard_reported(echo, 'foreground')
         for echo, started in pending.items():
             if self.pending.get(echo) == started:
                 await self.request(echo, reason='timeout')
@@ -328,12 +375,26 @@ class RecoveryGuard:
             if echo not in pending and reports.get(echo) == self.reports.get(echo) and self.enabled(echo):
                 await self.request(echo)
 
-    def _retry_allowed(self, echo):
+    def _retry_exclusion(self, echo):
+        if not self.enabled(echo):
+            return 'recovery is not enabled'
         sensor = self.config['presence_sensors'].get(echo)
-        presence = self.hass.states.get(sensor) if sensor else None
+        if not sensor:
+            return 'no room presence sensor is configured'
+        presence = self.hass.states.get(sensor)
+        if not presence or presence.state != 'on':
+            return 'room occupancy was not confirmed'
         player = self.hass.states.get(echo)
-        return bool(self.enabled(echo) and presence and presence.state == 'on'
-                    and player and player.state == 'idle')
+        if not player or player.state != 'idle':
+            return 'the Show was not confirmed idle'
+        return ''
+
+    async def _missed(self, echo, skipped=''):
+        if skipped:
+            reason = f'The dashboard did not check in within 90 seconds. I skipped the retry because {skipped}.'
+        else:
+            reason = 'The dashboard did not check in after the first launch or the one retry. Each had 90 seconds.'
+        await self.block(echo, reason)
 
     async def _cancelled(self, echo, started, report):
         # The display endpoint and the manager can clear a pending request during I/O.
@@ -352,7 +413,6 @@ class RecoveryGuard:
     async def request(self, echo, reason='periodic'):
         previous = self.pending.get(echo)
         report = self.reports.get(echo)
-        timeout = 'Alexa was asked to open the skill, but no fresh dashboard check-in arrived within 90 seconds.'
         async with self.launch_locks.setdefault(echo, asyncio.Lock()):
             if time.monotonic() < self.startup_until or not getattr(self.hass, 'is_running', True):
                 return
@@ -365,8 +425,10 @@ class RecoveryGuard:
             if retry:
                 if await self._cancelled(echo, previous, report) or time.time() - previous < 90:
                     return
-                if echo in self.retried or not self._retry_allowed(echo):
-                    return await self.block(echo, timeout)
+                if echo in self.retried:
+                    return await self._missed(echo)
+                if skipped := self._retry_exclusion(echo):
+                    return await self._missed(echo, skipped)
             elif reason == 'timeout':
                 return
             youtube = self.runtime.get('youtube')
@@ -379,13 +441,17 @@ class RecoveryGuard:
                 self.blocked.pop(echo, None)
                 self.pending.pop(echo, None)
                 await self.save()
+            if not retry and self._transitioning(echo):
+                return
             # Only an unconfirmed launch can earn one retry. Probe again even if
             # the normal health result was cached. Re-check all gates after I/O.
             healthy = await self.check(force=retry)
             if await self._cancelled(echo, previous, report) or not healthy:
                 return
-            if retry and not self._retry_allowed(echo):
-                return await self.block(echo, timeout)
+            if retry and (skipped := self._retry_exclusion(echo)):
+                return await self._missed(echo, skipped)
+            if not retry and self._transitioning(echo):
+                return
             state = self.hass.states.get(echo)
             if not state or state.state in {'unknown', 'unavailable', 'buffering'}:
                 return
@@ -399,8 +465,13 @@ class RecoveryGuard:
             await self.save()
             if await self._cancelled(echo, started, report):
                 return
-            if retry and not self._retry_allowed(echo):
-                return await self.block(echo, timeout)
+            if retry and (skipped := self._retry_exclusion(echo)):
+                self.retried.discard(echo)
+                return await self._missed(echo, skipped)
+            if not retry and self._transitioning(echo):
+                self.pending.pop(echo, None)
+                await self.save()
+                return
             try:
                 await self.hass.services.async_call('media_player', 'play_media', {
                     'entity_id': echo, 'media': {'media_content_type': 'custom',
