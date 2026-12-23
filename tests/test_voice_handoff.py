@@ -6,7 +6,7 @@ import re
 import runpy
 from types import SimpleNamespace
 import unittest
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import ANY, AsyncMock, Mock
 from aiohttp import web
 
 module=ast.parse((Path(__file__).parents[1]/'custom_components/studio_panel_lab/__init__.py').read_text())
@@ -75,7 +75,7 @@ class VoiceHandoffTests(unittest.IsolatedAsyncioTestCase):
                 result = await namespace['voice_smart_home'](view, self.request(verb, 'chill out mode'))
                 self.assertEqual(result['provider'], 'studio_panel_lab')
                 self.assertTrue(result['queued'])
-                namespace['execute_routine'].assert_awaited_once_with(view.hass, dining, namespace['routine_service'])
+                namespace['execute_routine'].assert_awaited_once_with(view.hass, dining, namespace['routine_service'], before_dispatch=ANY)
                 view.relay_alexa_command.assert_not_called()
 
     async def test_routine_from_another_room_never_relays(self):
@@ -139,7 +139,7 @@ class PlaylistReturnTests(unittest.IsolatedAsyncioTestCase):
         self.view.json = lambda data: data
         self.view.spotify_entity = None
         self.view.hass = SimpleNamespace(
-            services=SimpleNamespace(async_call=self.service), states=SimpleNamespace(get=self.states.get),
+            services=SimpleNamespace(async_call=self.service, has_service=lambda *args: True), states=SimpleNamespace(get=self.states.get),
             async_create_task=lambda coro: self.tasks.append(asyncio.create_task(coro)),
             data={'studio_panel_lab': self.runtime},
         )
