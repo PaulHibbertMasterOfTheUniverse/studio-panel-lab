@@ -2,7 +2,7 @@
 
 Studio Panel Lab can hand supported commands to Alexa for devices, groups and scenes already available to the same Alexa account. These devices do not need a dashboard slot. Use the names Alexa knows; this does not import every device as an on-screen control. Device capabilities and Alexa name resolution still apply.
 
-Open Studio Panel Lab first, then say the command. To explicitly address the skill, say “Alexa, ask Studio Panel Lab to …”. The skill plays its configured acknowledgement, hands the request to Alexa, and uses the existing dashboard return behaviour. A chime confirms that the request was queued; it does not establish that the device changed state.
+Open Studio Panel Lab first, then say the command. To explicitly address the skill, say “Alexa, ask Studio Panel Lab to …”. Home Assistant requests one tone from the originating Show when it accepts a command, then dispatches the action without waiting for the sound. A chime confirms acceptance. Delivery can lag behind a fast device. The existing dashboard return behaviour still applies.
 
 ## Reusable installation
 
@@ -48,7 +48,7 @@ Direct control supports covers, lights, switches, helpers, scripts, scenes, butt
 
 Install `direct_voice.py` alongside `__init__.py`; update the manager and skill handler together, check the Home Assistant configuration and restart Core once. Both Lambda and local-app hosting use the same public handler. Selecting this provider avoids the Alexa smart-home relay; speech recognition still uses the Alexa custom skill.
 
-Successful direct commands retain the visual skill session and play the configured acknowledgement chime. Direct-mode errors explain the problem while retaining the dashboard. The Alexa provider still ends the session so Alexa can handle its relayed request.
+Direct commands retain the visual skill session. The integration validates the target and service before requesting a tone and checks every step of a routine first. Direct-mode errors explain the problem while retaining the dashboard. The Alexa provider still ends the session so Alexa can handle its relayed request.
 
 ## Targeted speaker volume in direct mode
 

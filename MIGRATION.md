@@ -4,6 +4,14 @@ This migration keeps your existing Alexa skill ID, invocation name, interaction 
 
 Amazon's [migration instructions](https://developer.amazon.com/en-US/docs/alexa/hosted-skills/alexa-hosted-skills-create.html#unhosting) describe changing an existing skill to an HTTPS endpoint. Keep the old deployment until the new endpoint passes your checks.
 
+## Upgrading to 0.3.18
+
+Back up the integration, Skill Host, private connection file and any custom wrappers. Update the entire `custom_components/studio_panel_lab/` folder and **Studio Panel Lab Skill Host** to 0.3.18. Check the Home Assistant configuration and restart Home Assistant. Rebuild the app if you installed it from a local copy. If you host the handler separately, deploy the matching `lambda/index.js` instead and preserve your wrappers. Keep your existing endpoint, Alexa interaction model, registrations, layouts and recovery automations. If upgrading from before 0.3.17, also review the earlier setup steps below using the latest files.
+
+With Alexa Media Player notifications and a public HTTPS audio address available, the local integration requests one tone from the originating Show before it dispatches the action. The tone confirms that the skill accepted the command. A fast device may respond before you hear it. The legacy hosted route retains the skill reply tone.
+
+Check **Smart-home chime** and **Music chime** on each Show. Try a normal voice command and listen for one tone on that Show if enabled. Verify that the expected page stays visible or returns automatically, foreground reports keep advancing for at least 90 seconds and recovery stays clear. Touch controls should remain silent. To roll back, restore the saved integration and handler together, check configuration and restart.
+
 ## Upgrading to 0.3.17
 
 From 0.3.16, back up and update the entire `custom_components/studio_panel_lab/` folder, including `music_routing.py`. Check configuration and restart Home Assistant. Keep Skill Host 0.3.15, your existing skill model, registrations, layouts and recovery automations. From earlier versions, also follow the relevant sections below.

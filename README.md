@@ -14,6 +14,10 @@ This repository is the **manual setup baseline**. Start with one Echo and one li
 | Optional Spotify speaker safeguard | [Automation blueprint](home_assistant/blueprints/spotify_speaker_guard.yaml) |
 | Guided setup | [INSTALL-WITH-CHATGPT.md](INSTALL-WITH-CHATGPT.md) |
 
+## Earlier voice acknowledgements (integration and Skill Host 0.3.18)
+
+Studio Panel Lab now requests a tone on the Echo Show that heard you as soon as it accepts a smart-home, routine or music command. The action starts without waiting for the sound to play. Your chosen music speaker and per-Show chime switches stay the same. See [how acknowledgements work](#echo-show-acknowledgements) and [upgrading to 0.3.18](MIGRATION.md#upgrading-to-0318).
+
 ## Room music speakers (integration 0.3.17)
 
 Choose a music speaker for each Show in **Edit layout → Playback and volume**. Skill requests use that Show’s selected Alexa speaker. Acknowledgements and the dashboard stay on the Show. Alexa can also answer music requests directly. An [optional Spotify automation](#correct-spotify-playback-after-a-native-alexa-request) checks for a recent request on the chosen Show before moving playback. See [upgrading to 0.3.17](MIGRATION.md#upgrading-to-0317).
@@ -62,13 +66,13 @@ Voice play and shuffle requests now explicitly reopen Studio Panel Lab on the re
 
 **Upgrade:** replace the integration folder with 0.3.10, check the Home Assistant configuration, and restart Home Assistant. The Skill Host app remains at 0.3.9. No interaction-model rebuild or re-pairing is needed for this integration-only fix. Existing display settings and music targets are retained.
 
-## Show-speaker acknowledgements and faster handoffs (0.3.9)
+## Echo Show acknowledgements
 
-With the local Skill Host and Alexa Media Player notification service available, successful smart-home and music requests address the registered Echo Show explicitly for their acknowledgement. The original skill reply tone is suppressed to avoid duplicates. Music keeps its short playback tone; smart-home actions use the routine tone, which has been raised to a more audible level. The existing per-display **Music chime** and **Smart-home chime** switches still apply. Audio uses the Show’s own current volume; the integration does not change music speaker selection or force a volume on every request.
+With the local Skill Host and Alexa Media Player notification service available, the integration sends the acknowledgement to the registered Echo Show as soon as it accepts a smart-home or music command. The original skill reply tone is suppressed to avoid duplicates. Music keeps its short playback tone. Smart-home actions use the louder routine tone. The existing per-display **Music chime** and **Smart-home chime** switches still apply. Audio uses the Show’s own current volume; the integration does not change music speaker selection or force a volume on every request.
 
-The added acknowledgement delay is now 0.15 seconds, and the native Alexa handoff uses a short 0.35-second gap rather than a fixed two-second wait. Alexa and the music service can still add response time. On the legacy hosted-skill route, or without the notification service/public HTTPS address, the original skill-response acknowledgement remains the fallback.
+After validation, the integration starts the tone request before dispatching the action. It does not wait for the sound to finish. A chime means the command was accepted. A device can still fail or respond faster than Alexa delivers the sound. The native Alexa handoff keeps its 0.35-second gap. On the legacy hosted-skill route, or without the notification service/public HTTPS address, the original skill-response acknowledgement remains the fallback.
 
-**Upgrade:** update the integration and Skill Host app to 0.3.9, then restart Home Assistant and rebuild/restart the app so the updated sound is included. Keep your existing private connection, skill ID, registrations and layouts. No Alexa interaction-model rebuild or re-pairing is needed. For the legacy hosted route, keep **Check the local Skill Host app** disabled in recovery settings as documented below.
+To upgrade, update the integration and Skill Host together. Check the Home Assistant configuration, restart Home Assistant and rebuild the Skill Host app. Keep your existing private connection, skill ID, registrations and layouts. No Alexa interaction-model rebuild or re-pairing is needed. For the legacy hosted route, keep **Check the local Skill Host app** disabled in recovery settings as documented below.
 
 ## Room-specific routines and restart recovery (0.3.8)
 
