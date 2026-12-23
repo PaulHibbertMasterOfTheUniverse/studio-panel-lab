@@ -18,11 +18,13 @@ def select_routine(routines, phrase, echo):
     return shared[0] if len(shared) == 1 else None
 
 
-async def execute_routine(hass, routine, service_for_step):
+async def execute_routine(hass, routine, service_for_step, *, before_dispatch=None):
     steps = [service_for_step(step) for step in routine["steps"]]
     if any(hass.states.get(data["entity_id"]) is None
            or not hass.services.has_service(domain, service)
            for domain, service, data in steps):
         raise ValueError("A routine action is unavailable.")
+    if before_dispatch is not None:
+        await before_dispatch()
     for domain, service, data in steps:
         await hass.services.async_call(domain, service, data, blocking=True)

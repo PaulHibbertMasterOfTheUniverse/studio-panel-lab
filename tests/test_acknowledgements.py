@@ -17,17 +17,21 @@ class ChimeTests(unittest.IsolatedAsyncioTestCase):
     async def test_tone_targets_only_show_and_suppresses_duplicate(self):
         tasks = []
         services = SimpleNamespace(has_service=lambda *args: True, async_call=AsyncMock())
-        hass = SimpleNamespace(services=services, async_create_task=tasks.append)
+        def schedule(coro):
+            tasks.append(asyncio.create_task(coro))
+            return tasks[-1]
+        hass = SimpleNamespace(services=services, async_create_task=schedule)
         network = ModuleType('homeassistant.helpers.network')
         network.get_url = lambda *args, **kwargs: 'https://example.com'
         network.NoURLAvailableError = RuntimeError
-        with patch.dict(sys.modules, {'homeassistant.helpers.network': network}), patch.object(asyncio, 'sleep', new=AsyncMock()):
+        with patch.dict(sys.modules, {'homeassistant.helpers.network': network}), patch.object(
+                asyncio, 'sleep', wraps=asyncio.sleep) as sleep:
             result = await ns['show_chime'](hass, 'media_player.test_show', True)
             self.assertFalse(result)
             self.assertEqual(len(tasks), 1)
-            services.async_call.assert_not_called()
+            services.async_call.assert_awaited_once()
             await tasks[0]
-            asyncio.sleep.assert_awaited_once_with(0.15)
+            self.assertFalse(any(call.args[0] > 0 for call in sleep.await_args_list))
         args = services.async_call.call_args
         self.assertEqual(args.args[:2], ('notify', 'alexa_media'))
         data = args.args[2]

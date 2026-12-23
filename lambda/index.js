@@ -1101,8 +1101,9 @@ async function controlPanelDevice(intent, deviceQuery) {
   const serviceName = action === 'brightness' ? (brightness === 0 ? 'turn_off' : 'turn_on') : action;
   const data = { entity_id: entityId };
   if (action === 'brightness' && brightness > 0) data.brightness_pct = brightness;
-  await service(domain, serviceName, data, deviceQuery);
-  return display.voice_device_chime === false ? null : '';
+  const result = await service(domain, serviceName, data, deviceQuery + '&voice_chime=smart_home');
+  // Older bridges return no chime flag and rely on the skill for the sound.
+  return result?.chime !== false && display.voice_device_chime !== false ? '' : null;
 }
 
 // Direct HA commands retain the visual skill session; Alexa relays must close it.
@@ -1333,10 +1334,10 @@ exports.handler=async envelope=>{
         const display = await ha('/api/display/lab' + state.deviceQuery, undefined, 1300);
         const destination = display?.playback_targets?.spotify;
         if (!destination) return panel({message:'No Spotify speaker is configured for this display.'});
-        await service('spotifyplus', 'player_transfer_playback', {
+        const result = await service('spotifyplus', 'player_transfer_playback', {
           entity_id:config.spotify, device_id:destination, play:true
-        }, state.deviceQuery);
-        return panel({acknowledge:display.voice_music_chime !== false});
+        }, state.deviceQuery + '&voice_chime=music');
+        return panel({acknowledge:result?.chime !== false && display.voice_music_chime !== false});
       }
       const transportResult = await ha('/api/voice/music' + state.deviceQuery, { action: musicTransport }, 4200);
       if (transportResult?.handled) {

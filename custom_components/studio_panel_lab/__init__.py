@@ -272,7 +272,7 @@ def display_chimes(runtime, echo):
     }
 
 
-async def show_chime(hass, echo, enabled, *, sound="processing3.mp3", delay=0.15):
+async def show_chime(hass, echo, enabled, *, sound="processing3.mp3"):
     """Address the registered Show explicitly; suppress the skill's second chime."""
     if not enabled:
         return False
@@ -287,11 +287,12 @@ async def show_chime(hass, echo, enabled, *, sound="processing3.mp3", delay=0.15
         base = get_url(hass, allow_internal=False, require_ssl=True, prefer_cloud=True)
     except NoURLAvailableError:
         return True
+    except Exception:
+        _LOGGER.warning("Studio Panel Lab could not prepare the Show acknowledgement")
+        return True
     url = base.rstrip("/") + BASE_PATH + "/skill_audio/" + sound
 
     async def play():
-        # Let Alexa finish the silent skill response before starting the tone.
-        await asyncio.sleep(delay)
         try:
             await hass.services.async_call("notify", "alexa_media", {
                 "target": [echo],
@@ -302,6 +303,8 @@ async def show_chime(hass, echo, enabled, *, sound="processing3.mp3", delay=0.15
             _LOGGER.warning("Studio Panel Lab could not deliver the Show acknowledgement")
 
     hass.async_create_task(play())
+    # Start the notification before dispatch, without waiting for audio delivery.
+    await asyncio.sleep(0)
     return False
 
 
@@ -700,6 +703,9 @@ class PanelView(HomeAssistantView):
                         "previous": "player_media_skip_previous",
                         "pause": "player_media_pause",
                     }[action]
+                    if not self.hass.services.has_service("spotifyplus", service):
+                        raise web.HTTPBadGateway()
+                    reply_chime = await show_chime(self.hass, echo, chime, sound="padd_3.mp3")
                     try:
                         await self.hass.services.async_call(
                             "spotifyplus", service, {"entity_id": self.spotify_entity, "device_id": source, "delay": 0},
@@ -708,13 +714,14 @@ class PanelView(HomeAssistantView):
                     except HomeAssistantError as exc:
                         raise web.HTTPBadGateway() from exc
                     self.playback_checked_at = 0
-                    return self.json({"handled": True, "chime": await show_chime(self.hass, echo, chime, sound="padd_3.mp3")})
+                    return self.json({"handled": True, "chime": reply_chime})
             player, _ = self.voice_music_player(request, echo)
+            reply_chime = await show_chime(self.hass, echo, chime, sound="padd_3.mp3")
             self.hass.async_create_task(self.relay_alexa_command(
                 echo, transport_commands[action], reopen_dashboard=True, reopen_delay=0.5,
                 music_player=player,
             ))
-            return self.json({"queued": True, "chime": await show_chime(self.hass, echo, chime, sound="padd_3.mp3")})
+            return self.json({"queued": True, "chime": reply_chime})
         if not isinstance(data, dict) or set(data) not in ({"query"}, {"query", "action"}):
             raise web.HTTPBadRequest()
         action = data.get("action", "play")
@@ -736,10 +743,11 @@ class PanelView(HomeAssistantView):
             query = music_query(query, speaker_name)
         except ValueError as exc:
             raise web.HTTPConflict() from exc
+        reply_chime = await show_chime(self.hass, echo, display_chimes(self.hass.data[DOMAIN], echo)["music"], sound="padd_3.mp3")
         self.hass.async_create_task(self.relay_alexa_command(
             echo, f"{action} {query}", reopen_dashboard=True, music_player=player,
         ))
-        return self.json({"queued": True, "chime": await show_chime(self.hass, echo, display_chimes(self.hass.data[DOMAIN], echo)["music"], sound="padd_3.mp3")})
+        return self.json({"queued": True, "chime": reply_chime})
 
     async def voice_smart_home(self, request):
         if not self.allow_voice_smart_home:
@@ -771,6 +779,12 @@ class PanelView(HomeAssistantView):
         if re.search(r"\b(?:and then|after that|unlock|disarm)\b", target, re.IGNORECASE):
             raise web.HTTPBadRequest()
         runtime = self.hass.data[DOMAIN]
+        reply_chime = False
+
+        async def acknowledge():
+            nonlocal reply_chime
+            reply_chime = await show_chime(self.hass, echo, display_chimes(runtime, echo)["smart_home"])
+
         # Known local routines take precedence over the Alexa smart-home relay,
         # including broad "run/start/activate" intent matches.
         if verb in {"run", "start", "activate", "turn on", "set"}:
@@ -778,28 +792,31 @@ class PanelView(HomeAssistantView):
             routine = select_routine(runtime.get("routines", {}), phrase, echo)
             if routine is not None:
                 try:
-                    await execute_routine(self.hass, routine, routine_service)
+                    await execute_routine(self.hass, routine, routine_service, before_dispatch=acknowledge)
                 except ValueError as exc:
                     raise web.HTTPConflict() from exc
                 return self.json({"queued": True, "provider": "studio_panel_lab", "local_routine": True,
-                                  "chime": await show_chime(self.hass, echo, display_chimes(runtime, echo)["smart_home"])})
+                                  "chime": reply_chime})
             if any(routine_key(r["phrase"]) == routine_key(phrase) for r in runtime.get("routines", {}).values()):
                 # It exists in another room: fail closed, never send it to Alexa.
                 return self.json({"queued": False, "error": "This routine is not configured for this Echo.", "chime": False})
         voice_settings = self.hass.data[DOMAIN].get("voice_control", {})
         if voice_settings.get("provider") == "home_assistant":
             try:
-                entity_id = await execute_direct_voice(self.hass, voice_settings, verb, target)
+                entity_id = await execute_direct_voice(
+                    self.hass, voice_settings, verb, target, before_dispatch=acknowledge
+                )
             except (ValueError, HomeAssistantError) as exc:
                 return self.json({"queued": False, "error": str(exc), "provider": "home_assistant", "chime": False})
             return self.json({"queued": True, "provider": "home_assistant", "entity_id": entity_id,
-                              "chime": await show_chime(self.hass, echo, display_chimes(self.hass.data[DOMAIN], echo)["smart_home"])})
+                              "chime": reply_chime})
         is_volume = verb in {"volume up on", "volume down on"}
+        await acknowledge()
         self.hass.async_create_task(self.relay_alexa_command(
             echo, f"{verb} {target}", reopen_dashboard=True,
             reopen_delay=0.5 if is_volume else 3,
         ))
-        return self.json({"queued": True, "chime": await show_chime(self.hass, echo, display_chimes(self.hass.data[DOMAIN], echo)["smart_home"])})
+        return self.json({"queued": True, "chime": reply_chime})
 
     async def relay_alexa_command(self, echo, command, *, reopen_dashboard=False, reopen_delay=3,
                                   music_player=None):
@@ -877,9 +894,10 @@ class PanelView(HomeAssistantView):
                    or not self.hass.services.has_service(domain, service)
                    for domain, service, data in steps):
                 raise web.HTTPConflict()
+            reply_chime = await show_chime(self.hass, echo, display_chimes(runtime, echo)["smart_home"])
             for domain, service, data in steps:
                 await self.hass.services.async_call(domain, service, data, blocking=True)
-            return self.json({"chime": await show_chime(self.hass, echo, display_chimes(runtime, echo)["smart_home"])})
+            return self.json({"chime": reply_chime})
         if action is None and kind == "voice" and name == "smart_home":
             return await self.voice_smart_home(request)
         if action is None and kind == "voice" and name in {"music", "pause"}:
@@ -991,10 +1009,28 @@ class PanelView(HomeAssistantView):
             ("spotifyplus", "get_player_playback_state"), ("spotifyplus", "get_player_recent_tracks"),
             ("spotifyplus", "get_playlist"), ("spotifyplus", "get_track")
         }
+        # Only voice requests opt in. Ordinary touches and background reads stay silent.
+        feedback = {}
+        category = request.query.get("voice_chime")
+        if category is not None:
+            music = action_key == ("spotifyplus", "player_transfer_playback")
+            device = name in {"light", "switch"} and action in {"turn_on", "turn_off"}
+            if not (music and category == "music" or device and category == "smart_home"):
+                raise web.HTTPBadRequest()
+            runtime = self.hass.data[DOMAIN]
+            echo = runtime["echo_bindings"].get(request.query.get("device"))
+            if not echo:
+                raise web.HTTPForbidden()
+            if not self.hass.services.has_service(name, action):
+                raise web.HTTPBadGateway()
+            feedback["chime"] = await show_chime(
+                self.hass, echo, display_chimes(runtime, echo)[category],
+                sound="padd_3.mp3" if music else "processing3.mp3",
+            )
         result = await self.hass.services.async_call(
             name, action, data, blocking=True, return_response=wants_response
         )
-        return self.json({"service_response": result} if wants_response else {})
+        return self.json({"service_response": result} if wants_response else feedback)
 
 
     def display_sensor(self, request):
