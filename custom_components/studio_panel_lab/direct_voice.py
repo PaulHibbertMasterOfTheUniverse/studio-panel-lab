@@ -63,11 +63,13 @@ def plan(states, registry, settings, verb, target):
         raise ValueError('That action is not supported for this Home Assistant entity. Nothing was changed.')
     return domain, service, data
 
-async def execute(hass, settings, verb, target):
+async def execute(hass, settings, verb, target, *, before_dispatch=None):
     from homeassistant.helpers import entity_registry as er
     domain, service, data = plan(hass.states, er.async_get(hass), settings, verb, target)
     if not hass.services.has_service(domain, service):
         raise ValueError('This device does not provide the requested Home Assistant service.')
+    if before_dispatch is not None:
+        await before_dispatch()
     await hass.services.async_call(domain, service, data, blocking=True)
     return data['entity_id']
 
