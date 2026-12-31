@@ -401,7 +401,9 @@ class RecoveryGuard:
         if self.pending.get(echo) != started or self.reports.get(echo) != report or echo in self.blocked:
             return True
         youtube = self.runtime.get('youtube')
+        alerts = self.runtime.get('show_alerts')
         if (self.problem or not getattr(self.hass, 'is_running', True)
+                or (alerts and alerts.in_focus(echo))
                 or (youtube and youtube.active(echo)) or self.fresh(echo, started or 0)):
             if started is not None:
                 self.pending.pop(echo, None)
@@ -432,6 +434,9 @@ class RecoveryGuard:
             elif reason == 'timeout':
                 return
             youtube = self.runtime.get('youtube')
+            alerts = self.runtime.get('show_alerts')
+            if not retry and alerts and alerts.in_focus(echo):
+                return
             if not retry and ((youtube and youtube.active(echo)) or self.fresh(echo)):
                 return
             if reason in {'presence', 'startup'} and echo in self.blocked and time.time() - self.last_rearm.get(echo, 0) >= 60:
