@@ -936,7 +936,11 @@ async function panelTimer(request, system) {
         incoming.on('error', reject);
         incoming.on('end', () => {
           let code;
-          try { code = JSON.parse(content).code; } catch {}
+          try {
+            const timer = JSON.parse(content);
+            code = timer.code;
+            if (incoming.statusCode === 200) rememberPanelTimer(system, timer);
+          } catch {}
           resolve({ status: incoming.statusCode, code });
         });
       });
@@ -1710,3 +1714,162 @@ function oneShotYouTubeLaunch(reply){
 }
 const handleBeforeOneShotYouTube=exports.handler;
 exports.handler=async envelope=>oneShotYouTubeLaunch(await handleBeforeOneShotYouTube(envelope));
+
+// Process-local only. Amazon's timer list spans devices, so never use it to infer ownership.
+const panelTimers = new Map();
+const panelTimerWindow = 5 * 60 * 1000;
+const panelTimerHosts = new Set([
+  'https://api.amazonalexa.com', 'https://api.eu.amazonalexa.com', 'https://api.fe.amazonalexa.com'
+]);
+
+function panelTimerOwner(system) {
+  const user = system?.user?.userId, device = system?.device?.deviceId;
+  if (typeof user !== 'string' || !user || typeof device !== 'string' || !device) return null;
+  return createHash('sha256').update(JSON.stringify([user, device])).digest('hex');
+}
+
+function panelTimerTime(value) {
+  if (typeof value !== 'string' ||
+      !/^\d{4}-\d\d-\d\dT(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/.test(value)) return NaN;
+  const day = value.slice(0, 10), ms = Date.parse(value);
+  // Date.parse normalises impossible dates such as 31 February.
+  return Number.isFinite(ms) && new Date(day).toISOString().startsWith(day) ? ms : NaN;
+}
+
+function rememberPanelTimer(system, timer) {
+  const owner = panelTimerOwner(system), id = timer?.id, due = panelTimerTime(timer?.triggerTime);
+  if (!owner || !panelTimerHosts.has(system.apiEndpoint) || !Number.isFinite(due) ||
+      typeof id !== 'string' || !/^[A-Za-z0-9_-][A-Za-z0-9_.:~=-]{0,511}$/.test(id) ||
+      timer.status === 'OFF' || panelTimers.has(id)) return;
+  if (panelTimers.size >= 128) panelTimers.delete(panelTimers.keys().next().value);
+  panelTimers.set(id, {owner, origin:system.apiEndpoint, due});
+}
+
+function panelTimerRequest(url, token, method) {
+  return new Promise((resolve, reject) => {
+    const call = https.request(url, {method, headers:{Authorization:'Bearer ' + token, Accept:'application/json'}}, incoming => {
+      let body = '';
+      incoming.setEncoding('utf8');
+      incoming.on('data', chunk => {
+        if (body.length <= 8192) body += chunk;
+        if (body.length > 8192) call.destroy(new Error('Oversize timer response'));
+      });
+      incoming.on('error', reject);
+      incoming.on('end', () => resolve({status:incoming.statusCode, body}));
+    });
+    const deadline = setTimeout(() => call.destroy(new Error('Timer deadline')), 1400);
+    call.on('close', () => clearTimeout(deadline));
+    call.on('error', reject);
+    call.end();
+  });
+}
+
+const panelStops = new Map();
+
+async function verifyPanelTimer(id, entry, token) {
+  const url = entry.origin + '/v1/alerts/timers/' + encodeURIComponent(id);
+  const result = await panelTimerRequest(url, token, 'GET');
+  if (panelTimers.get(id) !== entry) return 'uncertain';
+  if (result.status === 404) { panelTimers.delete(id); return null; }
+  if (result.status !== 200) return 'uncertain';
+  const timer = JSON.parse(result.body);
+  if (timer.id !== id) return 'uncertain';
+  if (timer.status === 'OFF' || timer.status === 'PAUSED') { panelTimers.delete(id); return null; }
+  const trigger = panelTimerTime(timer.triggerTime);
+  if (timer.status !== 'ON' || !Number.isFinite(trigger) || trigger < Date.now() - panelTimerWindow) return 'uncertain';
+  if (trigger > Date.now()) { entry.due = trigger; return null; }
+  return {id, entry, url, trigger};
+}
+
+async function stopRingingPanelTimer(system) {
+  const owner = panelTimerOwner(system), now = Date.now(), due = [];
+  if (panelStops.has(owner)) return panelStops.get(owner);
+  for (const [id, entry] of panelTimers) {
+    if (entry.due < now - panelTimerWindow) panelTimers.delete(id);
+    else if (entry.owner === owner && entry.due <= now) due.push([id, entry]);
+  }
+  if (!due.length) return 'none';
+  const token = system.apiAccessToken;
+  if (due.length > 3 || due.some(([, entry]) => entry.origin !== system.apiEndpoint) ||
+      typeof token !== 'string' || !token) return 'uncertain';
+  // An earlier countdown may have been dismissed directly on the Show.
+  // Check each known ID concurrently, then act only on one unambiguous match.
+  const pending = (async () => {
+    try {
+      const matches = (await Promise.all(due.map(([id, entry]) =>
+        verifyPanelTimer(id, entry, token).catch(() => 'uncertain')))).filter(Boolean);
+      if (!matches.length) return 'none';
+      if (matches.length !== 1 || matches[0] === 'uncertain') return 'uncertain';
+      const {id, entry, url, trigger} = matches[0];
+      if (panelTimers.get(id) !== entry || trigger < Date.now() - panelTimerWindow) return 'uncertain';
+      if ((await panelTimerRequest(url, token, 'DELETE')).status !== 200) return 'uncertain';
+      if (panelTimers.get(id) === entry) panelTimers.delete(id);
+      return 'dismissed';
+    } catch {
+      return 'uncertain';
+    } finally {
+      panelStops.delete(owner);
+    }
+  })();
+  panelStops.set(owner, pending);
+  return pending;
+}
+
+// Stop can arrive in a new voice session. Resolve the caller from this signed
+// request, not from a previous page, last-called device or Spotify speaker.
+const beforeAlertStop = exports.handler;
+const alertStopReceipts = new Map();
+exports.handler = async envelope => {
+  const request = envelope?.request;
+  const intent = request?.intent;
+  if (request?.type !== 'IntentRequest') return beforeAlertStop(envelope);
+  let stop;
+  if (intent?.name === 'AMAZON.StopIntent') stop = 'auto';
+  if (intent?.name === 'StopPanelDeviceIntent') {
+    const target = intent.slots?.DeviceQuery?.value;
+    if (typeof target === 'string') {
+      stop = /^(?:(?:the|this|my) )?(?:ringing )?(alarm|timer)(?: please)?$/
+        .exec(target.trim().toLowerCase().replace(/\s+/g, ' '))?.[1];
+    }
+  }
+  if (!stop) return beforeAlertStop(envelope);
+  const exit = {version:'1.0', response:{shouldEndSession:true}};
+  const system = envelope.context?.System;
+  const camera = stop === 'auto' && envelope.session?.attributes?.panel?.cameraPlay;
+  const closeCamera = () => beforeAlertStop({...envelope, request:{...request,
+    intent:{name:'OpenPanelDashboardIntent', slots:{}}}});
+  const unavailable = () => stop === 'auto' ? exit : speech('I could not confirm a ringing ' + stop + ' on this Echo.');
+  if (!system?.device?.supportedInterfaces?.['Alexa.Presentation.APL']) return unavailable();
+  try {
+    await loadConnection();
+    const user = system.user?.userId, device = system.device.deviceId;
+    const owner = typeof user === 'string' && user && (config.owner === user ||
+      config.ownerFingerprint === createHash('sha256').update(user).digest('hex'));
+    if (!owner || typeof device !== 'string' || !device || !config.bridge || !config.token || !web(config.base)) {
+      return camera ? closeCamera() : unavailable();
+    }
+    // A duplicate delivery after a timer DELETE must not stop the room's music.
+    if (typeof request.requestId === 'string' && request.requestId) {
+      const receipt = createHash('sha256').update(JSON.stringify([user, device, request.requestId])).digest('hex');
+      const now = Date.now();
+      for (const [key, at] of alertStopReceipts) if (now - at >= 150000) alertStopReceipts.delete(key);
+      if (alertStopReceipts.has(receipt)) return exit;
+      if (alertStopReceipts.size >= 128) alertStopReceipts.delete(alertStopReceipts.keys().next().value);
+      alertStopReceipts.set(receipt, now);
+    }
+    if (stop !== 'alarm') {
+      const timer = await stopRingingPanelTimer(system);
+      if (timer === 'dismissed') return exit;
+      if (timer === 'uncertain') return unavailable();
+    }
+    const origin = createHash('sha256').update(device).digest('hex');
+    const result = await ha('/api/voice/alert?device=' + origin, {stop}, 1400);
+    if (result?.handled === true) return exit;
+    if (result?.handled !== false || stop !== 'auto') return camera ? closeCamera() : unavailable();
+  } catch (error) {
+    // Only an old bridge's missing route is a definitive non-dispatch. A lost
+    // response must not produce a second action on the room's music speaker.
+    if (stop !== 'auto' || error.status !== 404) return camera ? closeCamera() : unavailable();
+  }
+  return camera ? closeCamera() : beforeAlertStop(envelope);
+};
