@@ -4,6 +4,14 @@ This migration keeps your existing Alexa skill ID, invocation name, interaction 
 
 Amazon's [migration instructions](https://developer.amazon.com/en-US/docs/alexa/hosted-skills/alexa-hosted-skills-create.html#unhosting) describe changing an existing skill to an HTTPS endpoint. Keep the old deployment until the new endpoint passes your checks.
 
+## Upgrading to 0.3.19
+
+Back up the integration, Skill Host, private connection file and any custom wrappers. Update the whole `custom_components/studio_panel_lab/` folder, including `alerts.py`, and **Studio Panel Lab Skill Host** to 0.3.19. Check the configuration and restart Home Assistant. Rebuild the app if you installed a local copy. If you host the handler separately, deploy the matching `lambda/index.js` and preserve your wrappers. Keep the existing endpoint, UK interaction model, room settings and recovery automations.
+
+In Alexa Media Player, check that **Next alarm** and **Next timer** are enabled on the same device as each registered Show. Those sensors let recovery wait for a due alert. A delayed or missing sensor update can affect dismissal. See [voice commands and limitations](VOICE-CONTROL.md#stopping-a-ringing-alarm-or-timer).
+
+With the dashboard visible, say “Alexa, set a timer for 20 seconds”. Once it rings, say “Alexa, stop” on that Show. Check that the sound stops, the dashboard stays visible or returns automatically and fresh foreground reports continue for at least 90 seconds without a recovery warning. To roll back, restore the backed-up integration and handler together, check the configuration and restart.
+
 ## Upgrading to 0.3.18
 
 Back up the integration, Skill Host, private connection file and any custom wrappers. Update the entire `custom_components/studio_panel_lab/` folder and **Studio Panel Lab Skill Host** to 0.3.18. Check the Home Assistant configuration and restart Home Assistant. Rebuild the app if you installed it from a local copy. If you host the handler separately, deploy the matching `lambda/index.js` instead and preserve your wrappers. Keep your existing endpoint, Alexa interaction model, registrations, layouts and recovery automations. If upgrading from before 0.3.17, also review the earlier setup steps below using the latest files.
