@@ -42,6 +42,7 @@ const source=fs.readFileSync(path.join(root,'lambda/index.js'),'utf8');
    Object.assign(config,{owner:'test-user',base:'https://example.org',token:'test-key',bridge:true});
    ha=async(path,data)=>{
     callLog.push({path,data});
+    if(path.startsWith('/api/voice/alert?'))return {handled:false};
     if(path.startsWith('/api/display/lab'))return {page:0,layout:{pages:[1,2,3],
      controls:[{entity_id:'light.test',label:'Test light'},{entity_id:'cover.test',label:'Test blind'},
       {entity_id:'switch.test',label:'Test switch'}],scripts:[],quick_actions:[],camera:'camera.test'},playback_targets:{media:'media_player.test',spotify:'Test'}};
@@ -68,6 +69,12 @@ const source=fs.readFileSync(path.join(root,'lambda/index.js'),'utf8');
    playbackTargets:{media:'media_player.test',spotify:'Test'},coverCapabilities:[null,{open:true,close:true,position:true,stop:true},null]};
   const results=[];
   for(const ctx of contexts){ctx.callLog.length=0;const reply=await ctx.exports.handler(JSON.parse(JSON.stringify(e)));results.push({reply,calls:ctx.callLog.slice()});}
+  if(request.intent?.name==='AMAZON.StopIntent'){
+    // Verify the one extra check, then compare the entire original inactive path.
+    const fingerprint=require('node:crypto').createHash('sha256').update('test-device').digest('hex');
+    assert.deepEqual(JSON.parse(JSON.stringify(results[1].calls.shift())),
+      {path:'/api/voice/alert?device='+fingerprint,data:{stop:'auto'}});
+  }
   const normalise=x=>JSON.stringify(withoutArtist(x)).replace(/"(?:startedAt|cameraAttemptAt)":\d+/g,'"time":0');
   assert.equal(normalise(results[1]),normalise(results[0]),'Feature parity: '+(request.intent?.name||request.arguments[0]));
  }

@@ -155,6 +155,11 @@ class AckTimingTests(unittest.IsolatedAsyncioTestCase):
                     ('media_player', 'play_media', target, command),
                     ('media_player', 'play_media', SHOW, 'open studio panel lab')])
 
+    async def test_an_alert_suppresses_only_the_automatic_reopen(self):
+        self.runtime['show_alerts'] = NS(in_focus=lambda echo: echo == SHOW)
+        await self.send('music', {'query': 'Jazz'})
+        self.assertEqual(self.events, [self.tone(True), ('media_player', 'play_media', DOT, 'play Jazz')])
+
     async def test_validation_errors_never_schedule_a_tone_or_partial_action(self):
         del self.states['switch.screen']
         for route, payload in [('routine', ROUTINE), ('smart_home', ACTIVATE)]:
