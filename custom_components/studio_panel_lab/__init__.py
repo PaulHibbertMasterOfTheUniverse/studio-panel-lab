@@ -840,7 +840,8 @@ class PanelView(HomeAssistantView):
         if reopen_dashboard:
             await asyncio.sleep(reopen_delay)
             youtube = self.hass.data[DOMAIN].get("youtube")
-            if youtube and youtube.active(echo):
+            alerts = self.hass.data[DOMAIN].get("show_alerts")
+            if (youtube and youtube.active(echo)) or (alerts and alerts.in_focus(echo)):
                 return
             try:
                 await self.hass.services.async_call(
@@ -856,6 +857,20 @@ class PanelView(HomeAssistantView):
 
     async def post(self, request, kind, name, action=None):
         self.authenticate(request)
+        if action is None and kind == "voice" and name == "alert":
+            runtime = self.hass.data[DOMAIN]
+            fingerprint = request.query.get("device")
+            if fingerprint not in runtime["echo_bindings"]:
+                raise web.HTTPForbidden()
+            if request.content_type != "application/json" or not 0 < (request.content_length or 0) <= 128:
+                raise web.HTTPBadRequest()
+            try:
+                data = await request.json()
+            except ValueError as exc:
+                raise web.HTTPBadRequest() from exc
+            if not isinstance(data, dict) or set(data) != {"stop"} or data["stop"] not in ("auto", "alarm", "timer"):
+                raise web.HTTPBadRequest()
+            return self.json({"handled": runtime["show_alerts"].stop(fingerprint, data["stop"])})
         if action is None and kind == "voice" and name == "youtube":
             runtime = self.hass.data[DOMAIN]
             echo = runtime["echo_bindings"].get(request.query.get("device"))
@@ -1087,6 +1102,9 @@ async def async_setup(hass, config):
     from .youtube import YoutubeSessions
     runtime["youtube"] = YoutubeSessions(hass, runtime)
     await runtime["youtube"].setup()
+    from .alerts import ShowAlerts
+    runtime["show_alerts"] = ShowAlerts(hass, er, runtime["echo_bindings"])
+    hass.bus.async_listen("alexa_media_notification_event", runtime["show_alerts"].notification)
     layout_store = Store(hass, 1, f"{DOMAIN}.layouts")
     layouts = runtime["layouts"]
     stored_layouts = await layout_store.async_load()

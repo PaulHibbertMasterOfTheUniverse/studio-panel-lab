@@ -268,6 +268,44 @@ class RecoveryIncidents(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.launches(A), 1)
         self.assertIn(A, self.guard.pending)
 
+    async def test_alarm_focus_is_per_show_and_cancels_pending_without_alert(self):
+        self.enable(B)
+        guard = self.guard
+        guard.runtime['show_alerts'] = NS(in_focus=lambda echo: echo == A)
+        guard.pending[A] = self.now - 95
+        guard.retried.add(A)
+        await guard.tick(None)
+        self.assertNotIn(A, guard.pending)
+        self.assertNotIn(A, guard.retried)
+        self.assertFalse(guard.blocked or guard.alerted)
+        self.assertEqual([call[2]['entity_id'] for call in self.calls], [B])
+        for reason in ('presence', 'periodic', 'startup'):
+            await guard.request(A, reason)
+        self.assertEqual(len(self.calls), 1)
+        guard.runtime['show_alerts'].in_focus = lambda _: False
+        await asyncio.gather(guard.request(A), guard.request(A, 'presence'), guard.tick(None))
+        self.assertEqual([call[2]['entity_id'] for call in self.calls], [B, A])
+        self.display(A, 'foreground')
+        await guard.dashboard_reported(A, 'foreground')
+        self.assertNotIn(A, guard.pending)
+        self.assertFalse(guard.blocked or guard.alerted)
+
+    async def test_alarm_during_probe_or_save_prevents_dispatch_and_false_pause(self):
+        for phase in ('probe', 'save'):
+            guard = self.guard
+            guard.runtime.pop('show_alerts', None)
+            guard.probe.side_effect = None
+            guard.checked = 0
+            async def interrupt(*args, **kwargs):
+                guard.runtime['show_alerts'] = NS(in_focus=lambda _: True)
+                return ''
+            if phase == 'probe':
+                guard.probe.side_effect = interrupt
+            else:
+                guard.store.async_save.side_effect = interrupt
+            await guard.request(A)
+            self.assertFalse(self.calls or guard.pending or guard.blocked or guard.alerted)
+
 
 if __name__ == '__main__':
     unittest.main()

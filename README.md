@@ -14,6 +14,12 @@ This repository is the **manual setup baseline**. Start with one Echo and one li
 | Optional Spotify speaker safeguard | [Automation blueprint](home_assistant/blueprints/spotify_speaker_guard.yaml) |
 | Guided setup | [INSTALL-WITH-CHATGPT.md](INSTALL-WITH-CHATGPT.md) |
 
+## Stopping alarms and timers (integration and Skill Host 0.3.19)
+
+When your Echo Show rings, say **“Alexa, stop”**. If the skill receives the command, it checks that Show for a due alarm or timer before using the music speaker or closing the camera. Dashboard recovery waits for the alert to clear for up to three minutes. “Stop music” still targets your selected speaker.
+
+Enable **Next alarm** and **Next timer** in Alexa Media Player for each Show. See [how dismissal works and its limits](VOICE-CONTROL.md#stopping-a-ringing-alarm-or-timer) and [upgrading to 0.3.19](MIGRATION.md#upgrading-to-0319).
+
 ## Earlier voice acknowledgements (integration and Skill Host 0.3.18)
 
 Studio Panel Lab now requests a tone on the Echo Show that heard you as soon as it accepts a smart-home, routine or music command. The action starts without waiting for the sound to play. Your chosen music speaker and per-Show chime switches stay the same. See [how acknowledgements work](#echo-show-acknowledgements) and [upgrading to 0.3.18](MIGRATION.md#upgrading-to-0318).

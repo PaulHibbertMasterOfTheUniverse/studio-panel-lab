@@ -32,6 +32,16 @@ Alexa converts some spoken values into symbols such as “21°” or “50%”. 
 
 Saved Studio Panel Lab routines keep “run routine NAME” and their existing shortcut phrases. Music, timers, camera, dashboard navigation and screen controls retain their own intent paths.
 
+## Stopping a ringing alarm or timer
+
+Say **“Alexa, stop”** on the Show that is ringing. You can also say **“Alexa, stop the alarm”** or **“Alexa, stop the timer”**. If Alexa passes the request to the skill, it checks the originating Show before using its usual camera or music controls. “Stop music” still targets your selected speaker. The existing UK model already includes these Stop phrases.
+
+Install `alerts.py` with the updated integration and update the Skill Host together. Enable Alexa Media Player’s **Next alarm** and **Next timer** sensors for the registered Show. They must belong to the same Home Assistant device as the Show. The watcher and delayed voice returns give a due alert priority for up to three minutes, ending earlier when the sensor clears. For 12 seconds after a reported dismissal, a repeated bare “stop” leaves music alone. Recovery settings and YouTube holds still apply.
+
+Alexa Media Player reports schedules. A due time alone cannot confirm what you hear. For up to five minutes after an active alert falls due, a matching Stop can forward one request to dismiss the ringing alert on that Show. This never calls the services that disable, skip or delete scheduled alarms. Missing or delayed sensor updates, Alexa voice routing and Alexa’s handling of text requests can affect the result. If needed, use the Echo’s own dismiss control.
+
+For timers created by this running Skill Host, the skill also checks the [Alexa Timers API](https://developer.amazon.com/en-US/docs/alexa/smapi/alexa-timers-api-reference.html). It can cancel a single timer after Amazon confirms that it is ringing. The host remembers timer IDs in memory for that user and Show. A host restart clears those records.
+
 ## Limits and checking
 
 A custom skill receives Alexa's recognised intent and slots, not an unrestricted recording or transcript that can be recovered for every unmatched sentence. The model contains many carrier phrases, while its open-ended device slot accepts names beyond the dashboard. This is broad coverage, not a promise to understand every possible sentence. Pronouns, ambiguous names and unsupported device actions can still fail in Alexa.
