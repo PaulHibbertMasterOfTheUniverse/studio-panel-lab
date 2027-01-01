@@ -693,9 +693,83 @@
             "exit",
             "home"
           ]
+        },
+        {
+          "name": "PanelLightPercentIntent",
+          "slots": [
+            {
+              "name": "LightName",
+              "type": "PANEL_LIGHT_NAME"
+            },
+            {
+              "name": "Level",
+              "type": "AMAZON.NUMBER"
+            }
+          ],
+          "samples": [
+            "{LightName} {Level} percent",
+            "{LightName} to {Level} percent",
+            "{LightName} at {Level} percent"
+          ]
         }
       ],
-      "types": []
+      "types": [
+        {
+          "name": "PANEL_LIGHT_NAME",
+          "values": [
+            {
+              "name": {
+                "value": "desk lamp"
+              }
+            },
+            {
+              "name": {
+                "value": "office lights"
+              }
+            },
+            {
+              "name": {
+                "value": "reading light"
+              }
+            },
+            {
+              "name": {
+                "value": "living room lights"
+              }
+            },
+            {
+              "name": {
+                "value": "ceiling lights"
+              }
+            },
+            {
+              "name": {
+                "value": "kitchen lights"
+              }
+            },
+            {
+              "name": {
+                "value": "bedroom lamp"
+              }
+            },
+            {
+              "name": {
+                "value": "garden lights"
+              }
+            },
+            {
+              "name": {
+                "value": "hall lights"
+              }
+            },
+            {
+              "name": {
+                "value": "wall lights"
+              }
+            }
+          ]
+        }
+      ]
     }
   }
 }
