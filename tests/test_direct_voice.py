@@ -22,6 +22,16 @@ class TestDirect(unittest.TestCase):
   self.assertEqual(self.plan('set','kitchen curtains to 25%')[2]['position'],25)
   for v in ('-1','101'):
    with self.assertRaises(ValueError):self.plan('set','office lights to '+v+' percent')
+ def test_short_brightness_only_changes_a_selected_light(self):
+  self.settings['aliases']['light.office']=['desk lamp']
+  self.assertEqual(self.plan('dim','desk lamp to 20 percent'),('light','turn_on',{'entity_id':'light.office','brightness_pct':20}))
+  for domain in ('cover','climate','media_player','fan','switch'):
+   entity=domain+'.test'
+   self.states[entity]=SimpleNamespace(state='on',attributes={'friendly_name':'test '+domain})
+   self.settings['entities'].append(entity)
+   with self.assertRaises(ValueError):self.plan('dim','test '+domain+' to 20 percent')
+  self.settings['entities'].remove('light.office')
+  with self.assertRaises(ValueError):self.plan('dim','desk lamp to 20 percent')
  def test_unavailable(self):
   self.states['cover.curtains'].state='unavailable'
   with self.assertRaises(ValueError):self.plan('open','Kitchen curtains')
