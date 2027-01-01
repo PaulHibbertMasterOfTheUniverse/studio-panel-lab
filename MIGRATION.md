@@ -4,6 +4,16 @@ This migration keeps your existing Alexa skill ID, invocation name, interaction 
 
 Amazon's [migration instructions](https://developer.amazon.com/en-US/docs/alexa/hosted-skills/alexa-hosted-skills-create.html#unhosting) describe changing an existing skill to an HTTPS endpoint. Keep the old deployment until the new endpoint passes your checks.
 
+## Upgrading to 0.3.20
+
+1. Back up your current Alexa model from the JSON Editor, handler, private connection settings and integration. Keep your existing skill, endpoint, registrations, routines and room settings.
+2. Update the Skill Host to 0.3.20 and rebuild it if installed from a local copy. If you host the handler separately, deploy the matching `lambda/index.js` instead. Preserve any private wrappers. The existing 0.3.19 integration already handles this light command. The 0.3.20 integration has the matching version number. If installing the integration, update the full folder, check the configuration and restart Home Assistant.
+3. In your existing English UK skill, merge the `PanelLightPercentIntent` entry from `languageModel.intents` and `PANEL_LIGHT_NAME` from `languageModel.types` in [the UK model](skill-package/interactionModels/custom/en-GB.json). Keep all existing custom intents, names and slot types. Add your own light names to that slot type if needed. Save and build. If upgrading from an older release, also review the earlier changes below.
+4. For direct Home Assistant control, select a dimmable light or group in voice settings and give it a unique name. In the Utterance Profiler check that “desk lamp twenty percent” selects the new intent and captures the correct name and level. Substitute your own light name.
+5. With the dashboard open, try the phrase on that Show, then restore the original brightness. Check the light, the acknowledgement if enabled, and fresh foreground reports for at least 90 seconds. The dashboard should remain visible or return automatically.
+
+To roll back, restore your saved model and rebuild it, then restore the matching handler and any integration files you changed.
+
 ## Upgrading to 0.3.19
 
 Back up the integration, Skill Host, private connection file and any custom wrappers. Update the whole `custom_components/studio_panel_lab/` folder, including `alerts.py`, and **Studio Panel Lab Skill Host** to 0.3.19. Check the configuration and restart Home Assistant. Rebuild the app if you installed a local copy. If you host the handler separately, deploy the matching `lambda/index.js` and preserve your wrappers. Keep the existing endpoint, UK interaction model, room settings and recovery automations.

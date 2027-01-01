@@ -10,6 +10,12 @@ This feature ships in the public Home Assistant integration, both skill handler 
 
 Follow the [smart-home handoff setup in the README](README.md#enable-alexa-smart-home-voice-handoff). Existing users must update the integration, handler and interaction model together; updating only the Home Assistant integration does not teach Alexa the new phrases. Home Assistant hosted installations update/restart the Skill Host app; Lambda installations deploy the handler. Both rebuild the Alexa model. Existing private shortcut intents must be retained when merging model changes.
 
+## Short brightness commands
+
+While the skill is listening, try “desk lamp twenty percent”, “desk lamp to twenty percent” or “desk lamp at twenty percent”. Use a whole number from zero to one hundred. For direct Home Assistant control, select the light in voice settings and give it a unique name or alias. The skill uses the spoken name and the direct brightness route only accepts lights.
+
+Update the handler and rebuild the English UK model together. If Alexa misses a particular name, add that name to the `PANEL_LIGHT_NAME` slot type in your own model and rebuild. Check the phrase in the Utterance Profiler for `PanelLightPercentIntent` with the correct light and level. “Set desk lamp to twenty percent” remains available.
+
 ## Phrase families
 
 Replace X with an Alexa device/group/scene name. You can precede these forms with “please”, “can you”, “could you”, or “would you”. A final “please” is removed before dispatch.
