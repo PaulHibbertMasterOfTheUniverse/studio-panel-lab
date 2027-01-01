@@ -1017,6 +1017,7 @@ const studioRoutineShortcuts = new Map(Object.entries({
 }));
 
 const alexaSmartHomeActions = new Map([
+  ['PanelLightPercentIntent', 'dim'],
   ['OpenPanelDeviceIntent', 'open'], ['ClosePanelDeviceIntent', 'close'],
   ['TurnPanelDeviceOnIntent', 'turn on'], ['TurnPanelDeviceOffIntent', 'turn off'],
   ['TurnPanelDeviceStateIntent', 'turn'], ['PowerPanelDeviceIntent', 'power'],
@@ -1031,6 +1032,24 @@ const alexaSmartHomeActions = new Map([
 ]);
 
 function alexaSmartHomeRequest(intent) {
+  if (intent.name === 'PanelLightPercentIntent') {
+    // Use the literal spoken name. Home Assistant checks it against selected
+    // lights and their aliases. Never substitute the nearest slot suggestion.
+    const light = intent.slots?.LightName?.value;
+    const rawLevel = intent.slots?.Level?.value;
+    if (typeof light !== 'string' || typeof rawLevel !== 'string' ||
+        !/^[\p{L}\p{N} '&’.-]+$/u.test(light) || !/[\p{L}]/u.test(light)) return null;
+    const name = light.trim().replace(/ +/g, ' ');
+    if (/\b(?:and then|after that|unlock|disarm)\b/i.test(name) ||
+        /^(?:set|turn|dim|brighten|play|volume|shuffle|search|open|close)\b/i.test(name)) return null;
+    const value = rawLevel.trim().toLowerCase();
+    if (!/^(?:[0-9]{1,3}|[a-z]+(?:[ -][a-z]+)*)$/.test(value)) return null;
+    const level = panelBrightness(value);
+    if (!Number.isInteger(level) || level < 0 || level > 100) return null;
+    const target = name + ' to ' + level + ' percent';
+    // The direct 'dim' route accepts an absolute brightness on lights only.
+    return target.length <= 120 ? {verb:'dim', target} : null;
+  }
   const raw = intent.slots?.DeviceQuery?.value;
   if (typeof raw !== 'string' || raw.length > 160) return null;
   let query = raw.trim().replace(/^(?:please\s+)+|(?:\s+please)+$/gi, '').trim()
@@ -1114,8 +1133,13 @@ async function controlPanelDevice(intent, deviceQuery) {
 function directSmartHomeReply(envelope, state, result) {
   const response = {};
   if (state && envelope.context?.System?.device?.supportedInterfaces?.['Alexa.Presentation.APL']) {
-    response.directives = [{type:'Alexa.Presentation.APL.RenderDocument', token:'studio-panel-lab',
-      document:view(state, false, envelope.context.Viewport), datasources:{}}];
+    try {
+      response.directives = [{type:'Alexa.Presentation.APL.RenderDocument', token:'studio-panel-lab',
+        document:view(state, false, envelope.context.Viewport), datasources:{}}];
+    } catch {
+      // Retain the current page and acknowledgement. The command already ran.
+      console.warn('Studio Panel Lab could not refresh after a smart-home request');
+    }
   }
   if (result.error) response.outputSpeech = {type:'PlainText', text:result.error};
   else if (result.chime !== false) response.outputSpeech = {
